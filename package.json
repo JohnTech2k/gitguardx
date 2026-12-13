@@ -1,0 +1,128 @@
+{
+  "name": "gitguard",
+  "displayName": "GitGuard",
+  "description": "Intelligent Git and GitHub collaboration assistant for Antigravity IDE — Detect early. Collaborate intelligently. Push confidently.",
+  "version": "0.2.0",
+  "publisher": "gitguard",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0",
+    "node": ">=18.19.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "collaboration",
+    "merge-conflict",
+    "antigravity",
+    "developer-productivity"
+  ],
+  "activationEvents": [
+    "onView:gitguard.dashboard",
+    "workspaceContains:.git"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gitguard",
+          "title": "GitGuard",
+          "icon": "media/gitguard-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "gitguard": [
+        {
+          "type": "webview",
+          "id": "gitguard.dashboard",
+          "name": "Dashboard"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "gitguard.refresh",
+        "title": "GitGuard: Refresh Repository Status",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gitguard.fetch",
+        "title": "GitGuard: Fetch Remote Updates",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "gitguard.openDashboard",
+        "title": "GitGuard: Open Dashboard"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "gitguard.fetch",
+          "when": "view == gitguard.dashboard",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gitguard.refresh",
+          "when": "view == gitguard.dashboard",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "GitGuard",
+      "properties": {
+        "gitguard.reminders.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable GitGuard push, branch sync, and pending-change reminder notifications."
+        },
+        "gitguard.reminders.frequencyMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 1,
+          "description": "Minimum interval in minutes between reminder popup notifications."
+        },
+        "gitguard.reminders.pendingChangesThresholdMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 1,
+          "description": "Minutes uncommitted working-tree changes may remain before triggering a reminder."
+        },
+        "gitguard.reminders.unpushedCommitThreshold": {
+          "type": "number",
+          "default": 1,
+          "minimum": 1,
+          "description": "Minimum number of unpushed local commits before triggering a push reminder."
+        },
+        "gitguard.fetch.autoFetchOnRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "Safely fetch remote updates (without pulling or merging) on startup and manual refresh when the fetch interval has elapsed."
+        },
+        "gitguard.fetch.intervalMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "Minimum interval in minutes between automatic remote fetches."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "typecheck": "tsc --noEmit -p ./",
+    "test": "npm run compile && node --test out/test/"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.7.3"
+  }
+}

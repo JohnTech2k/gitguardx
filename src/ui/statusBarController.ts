@@ -1,0 +1,88 @@
+import * as vscode from 'vscode';
+import { DashboardViewModel } from '../types/git';
+
+/**
+ * Displays GitGuard's active repository branch, sync counts, and working tree status in the IDE status bar.
+ */
+export class StatusBarController implements vscode.Disposable {
+  private readonly item: vscode.StatusBarItem;
+
+  public constructor() {
+    this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+    this.item.command = 'gitguard.openDashboard';
+    this.item.name = 'GitGuard';
+    this.item.text = '$(shield) GitGuard';
+    this.item.tooltip = 'GitGuard: Initializing repository status...';
+    this.item.show();
+  }
+
+  public update(model: DashboardViewModel): void {
+    const { state, reminders } = model;
+
+    switch (state.kind) {
+      case 'ready': {
+        const { repository } = state;
+        const { workingTree, branchName, repositoryName, remote } = repository;
+        const ahead = remote.aheadCount ?? 0;
+        const behind = remote.behindCount ?? 0;
+
+        const hasAlert = reminders.some((item) => item.severity === 'alert') || workingTree.conflictedCount > 0;
+        const statusIcon = hasAlert
+          ? '$(warning)'
+          : workingTree.isClean
+            ? '$(check)'
+            : '$(circle-filled)';
+
+        const changeSuffix = workingTree.isClean ? '' : ` (${workingTree.totalChangedCount})`;
+        const syncSuffix =
+          remote.upstreamName && (ahead > 0 || behind > 0)
+            ? ` ↑${ahead} ↓${behind}`
+            : '';
+
+        this.item.text = `$(shield) ${branchName} ${statusIcon}${changeSuffix}${syncSuffix}`;
+
+        const syncText = remote.upstreamName
+          ? `Upstream: ${remote.upstreamName} (↑${ahead} outgoing / ↓${behind} incoming)`
+          : remote.hasRemote
+            ? `Remote "${remote.remoteName ?? 'origin'}" configured (no upstream tracking branch)`
+            : 'Local repository (no remote configured)';
+
+        const treeText = workingTree.isClean
+          ? 'Working tree clean'
+          : `${workingTree.totalChangedCount} changed (${workingTree.stagedCount} staged, ${workingTree.unstagedCount} unstaged, ${workingTree.untrackedCount} untracked, ${workingTree.conflictedCount} conflicted)`;
+
+        const reminderText =
+          reminders.length > 0
+            ? `Active reminders: ${reminders.length}`
+            : 'No active push reminders';
+
+        this.item.tooltip = [
+          `GitGuard — ${repositoryName}`,
+          `Branch: ${branchName}`,
+          treeText,
+          syncText,
+          reminderText,
+          'Click to open GitGuard Dashboard',
+        ].join('\n');
+        break;
+      }
+      case 'no-workspace':
+        this.item.text = '$(shield) GitGuard: No Workspace';
+        this.item.tooltip = state.message;
+        break;
+      case 'not-a-git-repo':
+        this.item.text = '$(shield) GitGuard: Not a Git Repo';
+        this.item.tooltip = state.message;
+        break;
+      case 'git-unavailable':
+      case 'error':
+        this.item.text = '$(warning) GitGuard';
+        this.item.tooltip = state.message;
+        break;
+    }
+  }
+
+  public dispose(): void {
+    this.item.dispose();
+  }
+}
