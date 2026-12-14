@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { GitExecutorHolder, createExtensionServices } from './extensionWiring';
@@ -10,6 +11,9 @@ import { GitHubRepositoryService } from './github/githubRepositoryService';
 import { PullRequestService } from './github/pullRequestService';
 import { PushReminderService } from './monitoring/pushReminderService';
 import { RefreshController, RefreshTrigger } from './monitoring/refreshController';
+import { TeamApiClient, redactTeamSecrets, validateTeamServerUrl } from './team/teamApiClient';
+import { TeamAuthService } from './team/teamAuthService';
+import { TeamRuntimeSettings, TeamWorkspaceManager } from './team/teamWorkspaceManager';
 import {
   DashboardViewModel,
   PushReminder,
@@ -30,6 +34,7 @@ interface GitGuardRuntimeConfig {
   readonly githubOAuthClientId: string;
   readonly githubAutoRefreshIntervalMs: number;
   readonly githubCommitHistoryLimit: number;
+  readonly team: TeamRuntimeSettings;
 }
 
 function readGitGuardConfig(): GitGuardRuntimeConfig {
@@ -53,6 +58,15 @@ function readGitGuardConfig(): GitGuardRuntimeConfig {
       50,
       Math.max(1, config.get<number>('github.commitHistoryLimit', 10)),
     ),
+    team: {
+      enabled: config.get<boolean>('team.enabled', false),
+      serverUrl: config.get<string>('team.serverUrl', '').trim().replace(/\/+$/, ''),
+      allowLocalHttp: config.get<boolean>('team.allowLocalHttp', false),
+      pollingIntervalSeconds: Math.min(
+        300,
+        Math.max(10, config.get<number>('team.pollingIntervalSeconds', 30)),
+      ),
+    },
   };
 }
 
@@ -108,6 +122,28 @@ function isAllowedGitHubExternalUrl(rawUrl: string): boolean {
   }
 }
 
+function resolveRepoCanonicalId(
+  githubData: GitHubDashboardData,
+  localRepo: RepositorySnapshot | null,
+): string | null {
+  if (githubData.remoteDetection.status === 'detected') {
+    const { owner, repo } = githubData.remoteDetection.primary;
+    return `github.com/${owner}/${repo}`;
+  }
+  if (localRepo) {
+    const digest = createHash('sha256')
+      .update(`${localRepo.repositoryName}:${localRepo.remote.remoteName ?? 'local'}`)
+      .digest('hex');
+    return `repo:${digest}`;
+  }
+  return null;
+}
+
+function formatTeamError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : 'Unexpected team operation error.';
+  return redactTeamSecrets(raw);
+}
+
 async function emitReminderPopup(reminder: PushReminder): Promise<void> {
   const title = `GuitGuardX: ${reminder.title} — ${reminder.message}`;
   const actionOpen = 'Open GuitGuardX';
@@ -136,6 +172,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const repoService = new GitHubRepositoryService(apiClient, gitExecutor);
   const pullRequestService = new PullRequestService(apiClient);
   const commitService = new GitHubCommitService(apiClient);
+
+  const teamAuthService = new TeamAuthService(context.secrets);
+  const teamApiClient = new TeamApiClient();
 
   const { pushModelUpdate } = createExtensionServices();
   let latestSequence = 0;
@@ -169,6 +208,48 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       renderAll(githubData);
     },
   );
+
+  const teamManager = new TeamWorkspaceManager(
+    teamAuthService,
+    teamApiClient,
+    context.workspaceState,
+    readGitGuardConfig().team,
+  );
+
+  const ensureTeamServerUrl = async (): Promise<string | null> => {
+    const config = readGitGuardConfig();
+    if (config.team.serverUrl) {
+      try {
+        validateTeamServerUrl(config.team.serverUrl, config.team.allowLocalHttp);
+        return config.team.serverUrl;
+      } catch (error) {
+        void vscode.window.showErrorMessage(`GuitGuardX: ${formatTeamError(error)}`);
+        return null;
+      }
+    }
+
+    const entered = await vscode.window.showInputBox({
+      prompt: 'Enter your GuitGuardX Team Collaboration server URL (HTTPS in production)',
+      placeHolder: 'https://team.example.com or http://127.0.0.1:8787',
+      ignoreFocusOut: true,
+    });
+    if (!entered || !entered.trim()) {
+      return null;
+    }
+
+    const trimmed = entered.trim().replace(/\/+$/, '');
+    try {
+      validateTeamServerUrl(trimmed, config.team.allowLocalHttp);
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX: ${formatTeamError(error)}`);
+      return null;
+    }
+
+    await vscode.workspace
+      .getConfiguration('gitguard')
+      .update('team.serverUrl', trimmed, vscode.ConfigurationTarget.Global);
+    return trimmed;
+  };
 
   const handleConnectGitHub = async (): Promise<void> => {
     const config = readGitGuardConfig();
@@ -321,6 +402,265 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   };
 
+  const handleConnectTeamAccount = async (): Promise<void> => {
+    const serverUrl = await ensureTeamServerUrl();
+    if (!serverUrl) {
+      return;
+    }
+
+    const githubToken = await authService.getStoredToken();
+    if (!githubToken) {
+      const connectGh = 'Connect GitHub First';
+      const choice = await vscode.window.showInformationMessage(
+        'GuitGuardX Team Mode uses your GitHub identity to authenticate. Connect GitHub first.',
+        connectGh,
+      );
+      if (choice === connectGh) {
+        await handleConnectGitHub();
+      }
+      return;
+    }
+
+    try {
+      const config = readGitGuardConfig();
+      const teamState = await teamManager.connectAccount(
+        serverUrl,
+        githubToken,
+        config.team.allowLocalHttp,
+      );
+      if (teamState.auth.status === 'connected') {
+        void vscode.window.showInformationMessage(
+          `GuitGuardX Team account connected as @${teamState.auth.developer.username}.`,
+        );
+      }
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX Team: ${formatTeamError(error)}`);
+    }
+  };
+
+  const handleCreateTeamWorkspace = async (): Promise<void> => {
+    const localRepo = getCurrentRepository();
+    const canonicalId = resolveRepoCanonicalId(githubCoordinator.data, localRepo);
+    if (!canonicalId) {
+      void vscode.window.showWarningMessage(
+        'Open a Git repository before creating a GuitGuardX team workspace.',
+      );
+      return;
+    }
+
+    const workspaceName = await vscode.window.showInputBox({
+      prompt: 'Enter a name for the new team workspace',
+      value: localRepo?.repositoryName ?? '',
+      validateInput: (val) =>
+        val.trim().length < 2 || val.trim().length > 80
+          ? 'Workspace name must be between 2 and 80 characters.'
+          : null,
+      ignoreFocusOut: true,
+    });
+    if (!workspaceName) {
+      return;
+    }
+
+    const targetBranch = await vscode.window.showInputBox({
+      prompt: 'Default integration/target branch for this workspace',
+      value: 'main',
+      validateInput: (val) =>
+        !val.trim() || val.includes('..') || /\s/.test(val.trim())
+          ? 'Enter a valid branch name without spaces or "..".'
+          : null,
+      ignoreFocusOut: true,
+    });
+    if (!targetBranch) {
+      return;
+    }
+
+    const privacyPick = await vscode.window.showQuickPick(
+      [
+        'Standard (share repo-relative file paths)',
+        'Strict Privacy (HMAC blind-index file paths)',
+      ],
+      {
+        placeHolder: 'Choose file-path privacy mode for this team workspace',
+      },
+    );
+    if (!privacyPick) {
+      return;
+    }
+
+    try {
+      const bundle = await teamManager.createWorkspace({
+        name: workspaceName.trim(),
+        repoCanonicalId: canonicalId,
+        defaultTargetBranch: targetBranch.trim(),
+        hashFilePaths: privacyPick.startsWith('Strict Privacy'),
+      });
+      void vscode.window.showInformationMessage(
+        `Created team workspace "${bundle.workspace.name}" (${bundle.membership.role}).`,
+      );
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX Team: ${formatTeamError(error)}`);
+    }
+  };
+
+  const handleJoinTeamWorkspace = async (): Promise<void> => {
+    const inviteCode = await vscode.window.showInputBox({
+      prompt: 'Enter the workspace invite code provided by a team admin',
+      password: true,
+      ignoreFocusOut: true,
+      validateInput: (val) =>
+        val.trim().length < 12 ? 'Invite code appears too short.' : null,
+    });
+    if (!inviteCode) {
+      return;
+    }
+
+    const canonicalId = resolveRepoCanonicalId(githubCoordinator.data, getCurrentRepository());
+    try {
+      const bundle = await teamManager.joinWorkspace({
+        inviteCode: inviteCode.trim(),
+        expectedRepoCanonicalId: canonicalId ?? undefined,
+      });
+      void vscode.window.showInformationMessage(
+        `Joined team workspace "${bundle.workspace.name}" as ${bundle.membership.role}.`,
+      );
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX Team: ${formatTeamError(error)}`);
+    }
+  };
+
+  const handleListTeamWorkspaces = async (): Promise<void> => {
+    try {
+      const bundles = await teamManager.listWorkspaces();
+      if (bundles.length === 0) {
+        void vscode.window.showInformationMessage(
+          'No team workspaces found for your account yet. Create or join one first.',
+        );
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(
+        bundles.map((b) => ({
+          label: b.workspace.name,
+          description: `${b.membership.role} · ${b.membership.sharingPaused ? 'Paused' : 'Active'}`,
+          detail: b.workspace.repoCanonicalId,
+          workspaceId: b.workspace.id,
+        })),
+        { placeHolder: 'Your GuitGuardX Team Workspaces (select to switch)' },
+      );
+      if (picked) {
+        await teamManager.switchWorkspace(picked.workspaceId);
+        void vscode.window.showInformationMessage(
+          `Switched active team workspace to "${picked.label}".`,
+        );
+      }
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX Team: ${formatTeamError(error)}`);
+    }
+  };
+
+  const handleSwitchTeamWorkspace = async (): Promise<void> => {
+    await handleListTeamWorkspaces();
+  };
+
+  const handleCreateInvite = async (): Promise<void> => {
+    const maxUsesRaw = await vscode.window.showInputBox({
+      prompt: 'Maximum uses for this invite code (1 for single-use)',
+      value: '1',
+      validateInput: (val) => {
+        const num = Number(val.trim());
+        return Number.isInteger(num) && num >= 1 && num <= 100
+          ? null
+          : 'Enter an integer between 1 and 100.';
+      },
+    });
+    if (!maxUsesRaw) {
+      return;
+    }
+
+    try {
+      const created = await teamManager.createInvite({
+        expiresInMinutes: 1440,
+        maxUses: Number.parseInt(maxUsesRaw.trim(), 10),
+      });
+      await vscode.env.clipboard.writeText(created.inviteCode);
+      void vscode.window.showInformationMessage(
+        `Workspace invite code copied to clipboard (max uses: ${created.invite.maxUses}, expires: ${new Date(created.invite.expiresAtIso).toLocaleString()}).`,
+      );
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX Team: ${formatTeamError(error)}`);
+    }
+  };
+
+  const handleDisconnectTeamAccount = async (): Promise<void> => {
+    const confirm = await vscode.window.showWarningMessage(
+      'Disconnect your GuitGuardX team account and clear the stored team session?',
+      { modal: true },
+      'Disconnect',
+    );
+    if (confirm !== 'Disconnect') {
+      return;
+    }
+    await teamManager.disconnectAccount();
+    void vscode.window.showInformationMessage('GuitGuardX team account disconnected.');
+  };
+
+  const handlePauseTeamSharing = async (): Promise<void> => {
+    const activeName = teamManager.currentState.selectedWorkspace?.name;
+    if (!activeName) {
+      void vscode.window.showWarningMessage('No active team workspace selected.');
+      return;
+    }
+    const confirm = await vscode.window.showWarningMessage(
+      `Pause team sharing in "${activeName}"? Any shared presence or file activity on the server will be cleared.`,
+      { modal: true },
+      'Pause Sharing',
+    );
+    if (confirm !== 'Pause Sharing') {
+      return;
+    }
+    try {
+      await teamManager.setSharingPaused(true);
+      void vscode.window.showInformationMessage(`Team sharing paused for "${activeName}".`);
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX Team: ${formatTeamError(error)}`);
+    }
+  };
+
+  const handleResumeTeamSharing = async (): Promise<void> => {
+    const activeName = teamManager.currentState.selectedWorkspace?.name;
+    if (!activeName) {
+      void vscode.window.showWarningMessage('No active team workspace selected.');
+      return;
+    }
+    try {
+      await teamManager.setSharingPaused(false);
+      void vscode.window.showInformationMessage(`Team sharing resumed for "${activeName}".`);
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX Team: ${formatTeamError(error)}`);
+    }
+  };
+
+  const handleLeaveTeamWorkspace = async (): Promise<void> => {
+    const activeName = teamManager.currentState.selectedWorkspace?.name;
+    if (!activeName) {
+      void vscode.window.showWarningMessage('No active team workspace selected.');
+      return;
+    }
+    const confirm = await vscode.window.showWarningMessage(
+      `Leave team workspace "${activeName}"? This deletes your membership and clears your shared activity.`,
+      { modal: true },
+      'Leave Workspace',
+    );
+    if (confirm !== 'Leave Workspace') {
+      return;
+    }
+    try {
+      await teamManager.leaveSelectedWorkspace();
+      void vscode.window.showInformationMessage(`Left team workspace "${activeName}".`);
+    } catch (error) {
+      void vscode.window.showErrorMessage(`GuitGuardX Team: ${formatTeamError(error)}`);
+    }
+  };
+
   const sidebarProvider = new GitGuardSidebarProvider(context.extensionUri, {
     onRefreshRequested: async () => refreshController.runNow('manual'),
     onFetchRequested: async () => refreshController.runNow('fetch'),
@@ -407,6 +747,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     statusBar,
     { dispose: () => refreshController.dispose() },
+    { dispose: () => teamManager.dispose() },
     vscode.window.registerWebviewViewProvider(GitGuardSidebarProvider.viewType, sidebarProvider),
     vscode.commands.registerCommand('gitguard.refresh', async () => {
       await refreshController.runNow('manual');
@@ -428,8 +769,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         commitHistoryLimit: config.githubCommitHistoryLimit,
       });
     }),
-    context.secrets.onDidChange(() => {
-      void githubCoordinator.checkAuth();
+    vscode.commands.registerCommand('gitguard.team.connectAccount', handleConnectTeamAccount),
+    vscode.commands.registerCommand('gitguard.team.createWorkspace', handleCreateTeamWorkspace),
+    vscode.commands.registerCommand('gitguard.team.joinWorkspace', handleJoinTeamWorkspace),
+    vscode.commands.registerCommand('gitguard.team.listWorkspaces', handleListTeamWorkspaces),
+    vscode.commands.registerCommand('gitguard.team.switchWorkspace', handleSwitchTeamWorkspace),
+    vscode.commands.registerCommand('gitguard.team.createInvite', handleCreateInvite),
+    vscode.commands.registerCommand('gitguard.team.disconnectAccount', handleDisconnectTeamAccount),
+    vscode.commands.registerCommand('gitguard.team.pauseSharing', handlePauseTeamSharing),
+    vscode.commands.registerCommand('gitguard.team.resumeSharing', handleResumeTeamSharing),
+    vscode.commands.registerCommand('gitguard.team.leaveWorkspace', handleLeaveTeamWorkspace),
+    context.secrets.onDidChange((event) => {
+      if (event.key.startsWith('gitguard.github.')) {
+        void githubCoordinator.checkAuth();
+      }
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       refreshController.schedule('workspace');
@@ -470,6 +823,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (event.affectsConfiguration('gitguard')) {
         reminderService.resetNotificationHistory();
         refreshController.schedule('config');
+        void teamManager.applySettings(readGitGuardConfig().team);
       }
     }),
     gitMetaWatcher,
@@ -479,6 +833,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   await refreshController.runNow('startup');
+  void teamManager.initialize(readGitGuardConfig().team);
 }
 
 export function deactivate(): void {

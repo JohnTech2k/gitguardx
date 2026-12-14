@@ -75,6 +75,46 @@
       {
         "command": "gitguard.refreshGitHub",
         "title": "GuitGuardX: Refresh GitHub Data"
+      },
+      {
+        "command": "gitguard.team.connectAccount",
+        "title": "GuitGuardX: Connect Team Account"
+      },
+      {
+        "command": "gitguard.team.createWorkspace",
+        "title": "GuitGuardX: Create Team Workspace"
+      },
+      {
+        "command": "gitguard.team.joinWorkspace",
+        "title": "GuitGuardX: Join Team Workspace"
+      },
+      {
+        "command": "gitguard.team.listWorkspaces",
+        "title": "GuitGuardX: List Team Workspaces"
+      },
+      {
+        "command": "gitguard.team.switchWorkspace",
+        "title": "GuitGuardX: Switch Team Workspace"
+      },
+      {
+        "command": "gitguard.team.createInvite",
+        "title": "GuitGuardX: Create Workspace Invite"
+      },
+      {
+        "command": "gitguard.team.disconnectAccount",
+        "title": "GuitGuardX: Disconnect Team Account"
+      },
+      {
+        "command": "gitguard.team.pauseSharing",
+        "title": "GuitGuardX: Pause Team Sharing"
+      },
+      {
+        "command": "gitguard.team.resumeSharing",
+        "title": "GuitGuardX: Resume Team Sharing"
+      },
+      {
+        "command": "gitguard.team.leaveWorkspace",
+        "title": "GuitGuardX: Leave Team Workspace"
       }
     ],
     "menus": {
@@ -145,6 +185,28 @@
           "minimum": 1,
           "maximum": 50,
           "description": "Number of commits per page to fetch from the GitHub Commit History API."
+        },
+        "gitguard.team.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable GuitGuardX Team Collaboration Mode (disabled by default; requires explicit workspace opt-in)."
+        },
+        "gitguard.team.serverUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Base URL of the GuitGuardX Team Collaboration server (HTTPS required in production)."
+        },
+        "gitguard.team.allowLocalHttp": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow plain HTTP/WS connections strictly for localhost/127.0.0.1 local development."
+        },
+        "gitguard.team.pollingIntervalSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 10,
+          "maximum": 300,
+          "description": "REST polling interval in seconds when falling back from WebSocket real-time updates."
         }
       }
     }
@@ -155,9 +217,13 @@
     "typecheck": "tsc --noEmit -p ./",
     "test": "npm run compile && node --test out/test/"
   },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
   "devDependencies": {
     "@types/node": "^18.19.0",
     "@types/vscode": "^1.85.0",
+    "@types/ws": "^8.5.14",
     "typescript": "^5.7.3"
   }
 }
