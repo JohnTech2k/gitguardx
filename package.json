@@ -113,6 +113,14 @@
         "title": "GuitGuardX: Resume Team Sharing"
       },
       {
+        "command": "gitguard.team.enableSharing",
+        "title": "GuitGuardX: Enable Team Activity Sharing"
+      },
+      {
+        "command": "gitguard.team.disableSharing",
+        "title": "GuitGuardX: Disable Team Activity Sharing"
+      },
+      {
         "command": "gitguard.team.leaveWorkspace",
         "title": "GuitGuardX: Leave Team Workspace"
       }

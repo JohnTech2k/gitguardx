@@ -203,3 +203,29 @@ export interface ITeamBlindIndexKeyStore {
   setWorkspacePathKey(workspaceId: string, secretKey: string): Promise<void>;
   deleteWorkspacePathKey(workspaceId: string): Promise<void>;
 }
+
+export type TeamPathPrivacyMode = 'relative-path' | 'hmac-blind-index';
+
+export interface TeamWorkspaceConsent {
+  readonly workspaceId: string;
+  readonly enabled: boolean;
+  readonly paused: boolean;
+  readonly pathPrivacyMode: TeamPathPrivacyMode;
+  readonly consentGrantedAtIso: string | null;
+  readonly updatedAtIso: string;
+}
+
+export type TeamSharingOperationalStatus =
+  | 'off'
+  | 'active'
+  | 'paused'
+  | 'hmac-unavailable';
+
+export interface TeamSharingStatusSummary {
+  readonly status: TeamSharingOperationalStatus;
+  readonly workspaceName: string | null;
+  readonly pathPrivacyMode: TeamPathPrivacyMode | null;
+  readonly lastPublishedAtIso: string | null;
+  readonly publishedFileCount: number;
+  readonly lastError: string | null;
+}

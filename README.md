@@ -4,7 +4,7 @@
 
 GuitGuardX is an Antigravity IDE (VS Code-compatible) extension designed to help individual developers and engineering teams monitor Git repository state, track GitHub activity, coordinate branches, and prevent merge conflicts before they happen.
 
-> **Current Stage:** Phase 4 (Stage 3 — Extension Team Client Integration) complete and tested offline; Stages 1–2 backend (`14/14` server tests) and extension Phases 1–4 Stage 3 (`45/45` extension tests) pass. Live IDE & live PostgreSQL verification remain pending.
+> **Current Stage:** Phase 4 (Stage 4 — Activity Publishing & Privacy Controls) complete and tested offline; Stages 1–2 backend (`14/14` server tests) and extension Phases 1–4 Stage 4 (`52/52` extension tests) pass. Live IDE & live PostgreSQL verification remain pending.
 
 ---
 
@@ -50,7 +50,24 @@ GuitGuardX is an Antigravity IDE (VS Code-compatible) extension designed to help
   - **Team Auth (`TeamAuthService`):** Exchanges GitHub identity for short-lived team session tokens stored in `vscode.SecretStorage` (`gitguard.team.session`), completely isolated from GitHub tokens, with restart restoration, expiry detection, and server-side logout revocation.
   - **Team REST Client (`TeamApiClient`):** Enforces HTTPS (allowing localhost HTTP only when `gitguard.team.allowLocalHttp` is true), token redaction, strict response validation, and typed `401`/`403`/`404`/`409`/`429` handling.
   - **Team Realtime Client (`TeamRealtimeClient`):** Connects to `/ws/workspaces/:workspaceId` via `ws` using `Authorization: Bearer` headers (never URL query params), enforces reconnect backoff with jitter, prevents duplicate connections, and automatically falls back to REST polling (`/state`).
-  - **Workspace Manager & Commands (`TeamWorkspaceManager`):** Registers `Connect`, `Create`, `Join`, `List`, `Switch`, `Create Invite`, `Disconnect`, `Pause Sharing`, `Resume Sharing`, and `Leave Workspace` commands with confirmation dialogs. Zero local branch/file activity is published automatically in Stage 3.
+  - **Workspace Manager & Commands (`TeamWorkspaceManager`):** Registers `Connect`, `Create`, `Join`, `List`, `Switch`, `Create Invite`, `Disconnect`, `Pause Sharing`, `Resume Sharing`, and `Leave Workspace` commands with confirmation dialogs.
+- **Stage 4 — Activity Publishing & Privacy Controls (`src/team/`):**
+  - **Per-Workspace Consent (`TeamConsentService`):** Sharing defaults to **OFF** for every workspace. Enabling requires explicit user confirmation after reviewing exact shared/never-shared metadata, persisted per workspace in `context.globalState` (separate from `SecretStorage` auth, `settings.json`, and server membership) so configuration changes or workspace switches never transfer consent.
+  - **Safe Metadata Collector & Publisher (`TeamActivityPublisher`):** Debounces repository updates, rate-limits bursts, deduplicates unchanged snapshots, retries transient network failures without disrupting Personal Mode, clears stale files when the working tree becomes clean, and safely inspects outgoing committed file changes (`git diff --name-status -z --no-ext-diff @{upstream}...HEAD`) only when an upstream tracking branch exists.
+  - **Path Privacy Modes (`teamPathPrivacy.ts`):** Normalizes paths to repository-relative POSIX paths (rejecting absolute paths, drive/UNC paths, `..` traversal, `.git/`, control characters, and paths over `512` chars) and supports **Mode A** (explicitly approved relative paths) and **Mode B** (deterministic `HMAC-SHA256` blind-index identifiers using `ITeamBlindIndexKeyStore` without ever falling back to plaintext paths).
+  - **Explicit Lifecycle Cleanup:** Disabling, pausing, leaving a workspace, disconnecting, switching workspaces, or deactivating the extension immediately cancels timers/in-flight publishes and clears client activity via `DELETE /api/v1/workspaces/:id/activity`.
+  - **Stage 4 Commands:** `GuitGuardX: Enable Team Activity Sharing` (`gitguard.team.enableSharing`) and `GuitGuardX: Disable Team Activity Sharing` (`gitguard.team.disableSharing`), alongside `Pause Team Sharing` and `Resume Team Sharing` and status bar sharing indicators.
+
+---
+
+## Team Sharing Privacy Model (Stage 4)
+
+| Category | Exact Fields |
+| :--- | :--- |
+| **Shared (only after explicit per-workspace opt-in)** | Workspace ID, developer profile ID, `clientInstanceId`, branch name & state (`branch`/`detached`/`unborn`), target/base branch, short HEAD SHA, ahead/behind counts, `online`/`idle` status, timestamp, and either **Mode A** repo-relative POSIX paths or **Mode B** `hmac:<sha256>` blind-index IDs with `changeKind` (`modified`/`added`/`deleted`/`renamed`/`untracked`/`conflicted`) and `scope` (`working_tree`/`unpushed_commit`). |
+| **Never Shared** | Source code, file contents, diff hunks, patches, editor text, keystrokes, GitHub tokens, team session tokens, invite codes, workspace HMAC keys, `.git/` metadata, or paths outside the repository. |
+
+- **HMAC Blind-Index Limitation:** Automatic end-to-end key distribution between developer devices is not yet implemented. If a workspace enforces HMAC blind indexing (or the user selects HMAC mode) without a key provisioned out-of-band in `vscode.SecretStorage`, HMAC activity publishing stays **disabled (`hmac-unavailable`)** and never silently downgrades to plaintext paths.
 
 ---
 
@@ -114,11 +131,11 @@ Gitguard/
 │   ├── git/
 │   ├── github/
 │   ├── monitoring/
-│   ├── team/                            # Phase 4 Stage 3 Team client (auth, REST, WS/polling, workspace manager)
+│   ├── team/                            # Phase 4 Stages 3–4 Team client (auth, REST, WS/polling, consent, path privacy, publisher)
 │   ├── types/
 │   ├── ui/
 │   └── utils/
-├── test/                                # Extension automated tests (45 tests)
+├── test/                                # Extension automated tests (52 tests)
 ├── server/                              # Phase 4 Team Collaboration Backend (Stages 1–2)
 │   ├── migrations/
 │   │   └── 001_initial_schema.sql
@@ -197,13 +214,14 @@ All GitHub API extension tests use mocked `IHttpTransport` and in-memory `ISecre
 
 - **Live PostgreSQL Verification Pending:** `PostgresTeamRepository` is tested via a mocked `pg.Pool`; live PostgreSQL integration requires setting `GITGUARD_TEST_DATABASE_URL`.
 - **Antigravity IDE Live Phase 3 Verification Pending:** Extension Development Host (`F5`) testing with live GitHub repositories and `vscode.SecretStorage` has not been executed from this CLI.
-- **Stage 4–5 Extension Activity & UI Pending:** Opt-in branch/file activity publishing, client-side HMAC path hashing execution, and Team Dashboard UI sections belong to Stages 4 and 5.
+- **Stage 5 Team Dashboard UI Pending:** Publishing and privacy controls (Stage 4) are implemented; Team Dashboard UI panels for live member presence and overlap warnings belong to Stage 5.
+- **HMAC E2E Key Distribution Pending:** Clients require out-of-band HMAC key provisioning in `SecretStorage` before HMAC blind-index file publishing can activate; automatic key exchange is deferred.
 - **Coordination Warnings Only:** Phase 4 overlap detection flags shared file activity keys (`HIGH`/`MEDIUM`/`LOW`) as coordination warnings; isolated merge simulation belongs to Phase 5.
 
 ---
 
 ## Remaining Roadmap
 
-- **Phase 4 — Team Collaboration (Stages 4–5):** Opt-in activity publishing & client-side HMAC blind indexing, plus Team Dashboard integration.
+- **Phase 4 — Team Collaboration (Stage 5):** Team Dashboard integration for developer presence, branch tracking, and overlap alerts.
 - **Phase 5 — Conflict Intelligence:** Branch comparison, overlapping file analysis, isolated temporary worktree merge testing, risk classification (`LOW`, `MEDIUM`, `HIGH`, `BLOCKED`), and safe next-action guidance.
 - **Phase 6 — Testing & Release:** Extension host integration tests, security review, performance optimization, and `.vsix` packaging.

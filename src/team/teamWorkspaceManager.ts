@@ -23,6 +23,21 @@ export interface TeamRuntimeSettings {
   readonly pollingIntervalSeconds: number;
 }
 
+export type WorkspaceDeactivateReason =
+  | 'pause'
+  | 'switch'
+  | 'leave'
+  | 'disconnect'
+  | 'disabled'
+  | 'server-changed';
+
+export interface TeamWorkspaceLifecycleHooks {
+  readonly onBeforeWorkspaceDeactivate?: (
+    workspaceId: string,
+    reason: WorkspaceDeactivateReason,
+  ) => Promise<void>;
+}
+
 const SELECTED_WORKSPACE_STATE_KEY = 'gitguard.team.selectedWorkspaceId';
 
 /**
@@ -33,6 +48,7 @@ export class TeamWorkspaceManager {
   private settings: TeamRuntimeSettings;
   private state: TeamWorkspaceState;
   private isDisposed = false;
+  private lifecycleHooks: TeamWorkspaceLifecycleHooks = {};
 
   public constructor(
     private readonly authService: TeamAuthService,
@@ -96,6 +112,14 @@ export class TeamWorkspaceManager {
     return this.state;
   }
 
+  public get currentSettings(): TeamRuntimeSettings {
+    return this.settings;
+  }
+
+  public setLifecycleHooks(hooks: TeamWorkspaceLifecycleHooks): void {
+    this.lifecycleHooks = hooks;
+  }
+
   public async initialize(settings: TeamRuntimeSettings): Promise<TeamWorkspaceState> {
     this.settings = settings;
     const auth = await this.authService.restoreSession(settings.serverUrl);
@@ -124,6 +148,9 @@ export class TeamWorkspaceManager {
     this.settings = settings;
 
     if (serverChanged) {
+      if (this.state.selectedWorkspace) {
+        await this.runBeforeDeactivateHook(this.state.selectedWorkspace.id, 'server-changed');
+      }
       this.realtimeClient.disconnect();
       return this.initialize(settings);
     }
@@ -134,6 +161,9 @@ export class TeamWorkspaceManager {
     });
 
     if (!settings.enabled) {
+      if (this.state.selectedWorkspace) {
+        await this.runBeforeDeactivateHook(this.state.selectedWorkspace.id, 'disabled');
+      }
       this.realtimeClient.disconnect();
       this.updateState({
         connectionStatus: 'disconnected',
@@ -175,6 +205,9 @@ export class TeamWorkspaceManager {
   }
 
   public async disconnectAccount(): Promise<TeamWorkspaceState> {
+    if (this.state.selectedWorkspace) {
+      await this.runBeforeDeactivateHook(this.state.selectedWorkspace.id, 'disconnect');
+    }
     this.realtimeClient.disconnect();
     const auth = await this.authService.disconnect(this.apiClient, this.settings.allowLocalHttp);
     await this.selectionStore.update(SELECTED_WORKSPACE_STATE_KEY, undefined);
@@ -303,6 +336,9 @@ export class TeamWorkspaceManager {
     }
 
     try {
+      if (sharingPaused) {
+        await this.runBeforeDeactivateHook(workspace.id, 'pause');
+      }
       const membership = await this.apiClient.setSharingPaused(
         this.settings.serverUrl,
         tokenInfo.token,
@@ -340,6 +376,7 @@ export class TeamWorkspaceManager {
     }
 
     try {
+      await this.runBeforeDeactivateHook(workspace.id, 'leave');
       this.realtimeClient.disconnect();
       await this.apiClient.leaveWorkspace(
         this.settings.serverUrl,
@@ -401,6 +438,10 @@ export class TeamWorkspaceManager {
   }
 
   private async selectWorkspace(bundle: TeamWorkspaceBundle): Promise<void> {
+    const previousId = this.state.selectedWorkspace?.id;
+    if (previousId && previousId !== bundle.workspace.id) {
+      await this.runBeforeDeactivateHook(previousId, 'switch');
+    }
     await this.selectionStore.update(SELECTED_WORKSPACE_STATE_KEY, bundle.workspace.id);
     this.updateState({
       selectedWorkspace: bundle.workspace,
@@ -569,6 +610,17 @@ export class TeamWorkspaceManager {
         return;
       }
       this.updateState({ errorMessage: error.message });
+    }
+  }
+
+  private async runBeforeDeactivateHook(
+    workspaceId: string,
+    reason: WorkspaceDeactivateReason,
+  ): Promise<void> {
+    try {
+      await this.lifecycleHooks.onBeforeWorkspaceDeactivate?.(workspaceId, reason);
+    } catch {
+      // Never allow cleanup hook failure to block workspace switching, pausing, or leaving.
     }
   }
 

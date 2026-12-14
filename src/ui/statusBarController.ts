@@ -1,6 +1,40 @@
 import * as vscode from 'vscode';
 import { DashboardViewModel } from '../types/git';
 
+function formatTeamStatusLine(teamSharing: DashboardViewModel['teamSharing']): string | null {
+  if (!teamSharing) {
+    return null;
+  }
+  switch (teamSharing.status) {
+    case 'active':
+      return `Team sharing: Active (${teamSharing.workspaceName ?? 'workspace'}, ${teamSharing.pathPrivacyMode === 'hmac-blind-index' ? 'HMAC blind-index' : 'relative paths'}, ${teamSharing.publishedFileCount} active file(s))`;
+    case 'paused':
+      return `Team sharing: Paused (${teamSharing.workspaceName ?? 'workspace'})`;
+    case 'hmac-unavailable':
+      return `Team sharing: HMAC key unavailable (${teamSharing.workspaceName ?? 'workspace'})`;
+    case 'off':
+      return teamSharing.workspaceName
+        ? `Team sharing: Off (${teamSharing.workspaceName})`
+        : 'Team sharing: Off';
+  }
+}
+
+function formatTeamBadge(teamSharing: DashboardViewModel['teamSharing']): string {
+  if (!teamSharing) {
+    return '';
+  }
+  if (teamSharing.status === 'active') {
+    return ' · Team ON';
+  }
+  if (teamSharing.status === 'paused') {
+    return ' · Team PAUSED';
+  }
+  if (teamSharing.status === 'hmac-unavailable') {
+    return ' · Team HMAC UNAVAILABLE';
+  }
+  return '';
+}
+
 /**
  * Displays GitGuard's active repository branch, sync counts, and working tree status in the IDE status bar.
  */
@@ -17,7 +51,9 @@ export class StatusBarController implements vscode.Disposable {
   }
 
   public update(model: DashboardViewModel): void {
-    const { state, reminders } = model;
+    const { state, reminders, teamSharing } = model;
+    const teamBadge = formatTeamBadge(teamSharing);
+    const teamLine = formatTeamStatusLine(teamSharing);
 
     switch (state.kind) {
       case 'ready': {
@@ -39,7 +75,7 @@ export class StatusBarController implements vscode.Disposable {
             ? ` ↑${ahead} ↓${behind}`
             : '';
 
-        this.item.text = `$(shield) ${branchName} ${statusIcon}${changeSuffix}${syncSuffix}`;
+        this.item.text = `$(shield) ${branchName} ${statusIcon}${changeSuffix}${syncSuffix}${teamBadge}`;
 
         const syncText = remote.upstreamName
           ? `Upstream: ${remote.upstreamName} (↑${ahead} outgoing / ↓${behind} incoming)`
@@ -62,6 +98,7 @@ export class StatusBarController implements vscode.Disposable {
           treeText,
           syncText,
           reminderText,
+          ...(teamLine ? [teamLine] : []),
           'Click to open GuitGuardX Dashboard',
         ].join('\n');
         break;
