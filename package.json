@@ -2,12 +2,11 @@
   "name": "gitguard",
   "displayName": "GitGuard",
   "description": "Intelligent Git and GitHub collaboration assistant for Antigravity IDE — Detect early. Collaborate intelligently. Push confidently.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "gitguard",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.85.0",
-    "node": ">=18.19.0"
+    "vscode": "^1.85.0"
   },
   "categories": [
     "SCM Providers",
@@ -15,13 +14,14 @@
   ],
   "keywords": [
     "git",
+    "github",
+    "pull-requests",
     "collaboration",
     "merge-conflict",
     "antigravity",
     "developer-productivity"
   ],
   "activationEvents": [
-    "onView:gitguard.dashboard",
     "workspaceContains:.git"
   ],
   "main": "./out/src/extension.js",
@@ -40,7 +40,8 @@
         {
           "type": "webview",
           "id": "gitguard.dashboard",
-          "name": "Dashboard"
+          "name": "Dashboard",
+          "icon": "media/gitguard-icon.svg"
         }
       ]
     },
@@ -58,6 +59,22 @@
       {
         "command": "gitguard.openDashboard",
         "title": "GitGuard: Open Dashboard"
+      },
+      {
+        "command": "gitguard.connectGitHub",
+        "title": "GitGuard: Connect GitHub"
+      },
+      {
+        "command": "gitguard.disconnectGitHub",
+        "title": "GitGuard: Disconnect GitHub"
+      },
+      {
+        "command": "gitguard.checkGitHubConnection",
+        "title": "GitGuard: Check GitHub Connection"
+      },
+      {
+        "command": "gitguard.refreshGitHub",
+        "title": "GitGuard: Refresh GitHub Data"
       }
     ],
     "menus": {
@@ -110,6 +127,24 @@
           "default": 5,
           "minimum": 1,
           "description": "Minimum interval in minutes between automatic remote fetches."
+        },
+        "gitguard.github.oauthClientId": {
+          "type": "string",
+          "default": "",
+          "description": "Optional GitHub OAuth App Client ID (no client secret required) for OAuth Device Flow authentication."
+        },
+        "gitguard.github.autoRefreshIntervalMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "Minimum interval in minutes between automatic GitHub REST API refreshes."
+        },
+        "gitguard.github.commitHistoryLimit": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Number of commits per page to fetch from the GitHub Commit History API."
         }
       }
     }

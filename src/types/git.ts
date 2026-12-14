@@ -1,3 +1,5 @@
+import { GitHubDashboardData } from './github';
+
 export type BranchState = 'branch' | 'detached' | 'unborn';
 
 export type FileChangeKind =
@@ -105,6 +107,7 @@ export interface DashboardViewModel {
   readonly state: WorkspaceGitState;
   readonly reminders: readonly PushReminder[];
   readonly remindersEnabled: boolean;
+  readonly github?: GitHubDashboardData;
 }
 
 export type WorkspaceGitState =
