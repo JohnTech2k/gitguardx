@@ -38,7 +38,7 @@ export function renderDashboardHtml(
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';" />
-  <title>GitGuard Dashboard</title>
+  <title>GuitGuardX Dashboard</title>
   <style nonce="${nonce}">
     :root {
       --gg-bg: var(--vscode-sideBar-background, #0d1117);
@@ -418,7 +418,7 @@ export function renderDashboardHtml(
     <div>
       <div class="brand-title">
         <span class="brand-dot"></span>
-        <span>GitGuard</span>
+        <span>GuitGuardX</span>
       </div>
       <p class="tagline">Detect early. Collaborate intelligently. Push confidently.</p>
     </div>
@@ -588,7 +588,7 @@ function renderRepositoryDashboard(
   <section class="card" aria-label="Push reminders">
     <div class="section-header">
       <h2 class="section-label">6. Push Reminders</h2>
-      <button class="action-btn" type="button" data-action="openSettings" title="Configure GitGuard reminders">Configure</button>
+      <button class="action-btn" type="button" data-action="openSettings" title="Configure GuitGuardX reminders">Configure</button>
     </div>
     ${renderReminders(reminders, remindersEnabled)}
   </section>

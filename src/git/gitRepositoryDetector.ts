@@ -322,7 +322,7 @@ export class GitRepositoryDetector {
     if (!workspaceFolderPath) {
       return {
         kind: 'no-workspace',
-        message: 'Open a folder or Git repository in Antigravity IDE to activate GitGuard.',
+        message: 'Open a folder or Git repository in Antigravity IDE to activate GuitGuardX.',
       };
     }
 

@@ -197,7 +197,7 @@ export class GitHubApiClient {
     const headers: Record<string, string> = {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'GitGuard-Antigravity-Extension',
+      'User-Agent': 'GuitGuardX-Antigravity-Extension',
     };
 
     if (token) {
@@ -308,7 +308,7 @@ export class GitHubApiClient {
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/x-www-form-urlencoded',
-          'User-Agent': 'GitGuard-Antigravity-Extension',
+          'User-Agent': 'GuitGuardX-Antigravity-Extension',
         },
         body,
         timeoutMs,

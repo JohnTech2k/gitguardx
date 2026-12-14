@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run GitGuard Extension (Antigravity IDE)",
+      "name": "Run GuitGuardX Extension (Antigravity IDE)",
       "type": "extensionHost",
       "request": "launch",
       "args": [

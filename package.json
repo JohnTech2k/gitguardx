@@ -1,9 +1,9 @@
 {
-  "name": "gitguard",
-  "displayName": "GitGuard",
+  "name": "gitguardx",
+  "displayName": "GuitGuardX",
   "description": "Intelligent Git and GitHub collaboration assistant for Antigravity IDE — Detect early. Collaborate intelligently. Push confidently.",
   "version": "0.3.0",
-  "publisher": "gitguard",
+  "publisher": "gitguardx",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
@@ -30,7 +30,7 @@
       "activitybar": [
         {
           "id": "gitguard",
-          "title": "GitGuard",
+          "title": "GuitGuardX",
           "icon": "media/gitguard-icon.svg"
         }
       ]
@@ -48,33 +48,33 @@
     "commands": [
       {
         "command": "gitguard.refresh",
-        "title": "GitGuard: Refresh Repository Status",
+        "title": "GuitGuardX: Refresh Repository Status",
         "icon": "$(refresh)"
       },
       {
         "command": "gitguard.fetch",
-        "title": "GitGuard: Fetch Remote Updates",
+        "title": "GuitGuardX: Fetch Remote Updates",
         "icon": "$(cloud-download)"
       },
       {
         "command": "gitguard.openDashboard",
-        "title": "GitGuard: Open Dashboard"
+        "title": "GuitGuardX: Open Dashboard"
       },
       {
         "command": "gitguard.connectGitHub",
-        "title": "GitGuard: Connect GitHub"
+        "title": "GuitGuardX: Connect GitHub"
       },
       {
         "command": "gitguard.disconnectGitHub",
-        "title": "GitGuard: Disconnect GitHub"
+        "title": "GuitGuardX: Disconnect GitHub"
       },
       {
         "command": "gitguard.checkGitHubConnection",
-        "title": "GitGuard: Check GitHub Connection"
+        "title": "GuitGuardX: Check GitHub Connection"
       },
       {
         "command": "gitguard.refreshGitHub",
-        "title": "GitGuard: Refresh GitHub Data"
+        "title": "GuitGuardX: Refresh GitHub Data"
       }
     ],
     "menus": {
@@ -92,12 +92,12 @@
       ]
     },
     "configuration": {
-      "title": "GitGuard",
+      "title": "GuitGuardX",
       "properties": {
         "gitguard.reminders.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable GitGuard push, branch sync, and pending-change reminder notifications."
+          "description": "Enable GuitGuardX push, branch sync, and pending-change reminder notifications."
         },
         "gitguard.reminders.frequencyMinutes": {
           "type": "number",

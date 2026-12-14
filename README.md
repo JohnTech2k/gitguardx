@@ -1,8 +1,8 @@
-# GitGuard
+# GuitGuardX
 
 **Detect early. Collaborate intelligently. Push confidently.**
 
-GitGuard is an Antigravity IDE (VS Code-compatible) extension designed to help individual developers and engineering teams monitor Git repository state, track GitHub activity, coordinate branches, and prevent merge conflicts before they happen.
+GuitGuardX is an Antigravity IDE (VS Code-compatible) extension designed to help individual developers and engineering teams monitor Git repository state, track GitHub activity, coordinate branches, and prevent merge conflicts before they happen.
 
 > **Current Stage:** Phase 3 — GitHub Intelligence & Integration (compiled and unit-tested with mocked GitHub API responses; Antigravity IDE Extension Development Host verification pending manual launch). Phases 1 and 2 are complete and verified.
 
@@ -24,7 +24,7 @@ GitGuard is an Antigravity IDE (VS Code-compatible) extension designed to help i
 - **Secure GitHub Authentication (`GitHubAuthService`):**
   - Stores credentials strictly in `vscode.SecretStorage` (`context.secrets`) — never in `settings.json`, `.env`, logs, or Webview HTML.
   - Supports **GitHub OAuth Device Flow** (requires only a user-supplied public `gitguard.github.oauthClientId`; zero client secret embedded) and a **Personal Access Token** fallback.
-  - Commands: `GitGuard: Connect GitHub`, `GitGuard: Disconnect GitHub`, `GitGuard: Check GitHub Connection`, `GitGuard: Refresh GitHub Data`.
+  - Commands: `GuitGuardX: Connect GitHub`, `GuitGuardX: Disconnect GitHub`, `GuitGuardX: Check GitHub Connection`, `GuitGuardX: Refresh GitHub Data`.
 - **GitHub Repository Intelligence (`GitHubRepositoryService`):**
   - Parses HTTPS and SSH `github.com` remotes via `git remote -v`, strips embedded credentials, ignores non-GitHub remotes, and handles multi-remote setups.
   - Displays owner, repository name, sanitized URL, visibility, default branch, last updated timestamp, remote branches, and active branch matching.
@@ -40,20 +40,20 @@ GitGuard is an Antigravity IDE (VS Code-compatible) extension designed to help i
 
 ## GitHub Authentication Setup & Permissions
 
-1. Run **GitGuard: Connect GitHub** from the Command Palette or click **Connect GitHub** in the sidebar.
+1. Run **GuitGuardX: Connect GitHub** from the Command Palette or click **Connect GitHub** in the sidebar.
 2. Choose either:
-   - **OAuth Device Flow (Browser):** Set `gitguard.github.oauthClientId` in Settings to your GitHub OAuth App's public **Client ID** (enable *Device Authorization Flow* in your GitHub OAuth App settings; no client secret is needed or accepted). GitGuard copies the verification code to your clipboard and opens `https://github.com/login/device`.
+   - **OAuth Device Flow (Browser):** Set `gitguard.github.oauthClientId` in Settings to your GitHub OAuth App's public **Client ID** (enable *Device Authorization Flow* in your GitHub OAuth App settings; no client secret is needed or accepted). GuitGuardX copies the verification code to your clipboard and opens `https://github.com/login/device`.
    - **Personal Access Token:** Paste a least-privilege token into the masked password prompt.
 3. **Recommended Least-Privilege Permissions:**
    - **Fine-grained PAT (recommended):** Grant read-only repository permissions for **Metadata**, **Contents**, **Pull requests**, and **Commit statuses / Checks** on only the target repositories.
    - **Classic PAT / OAuth scopes:** `public_repo` (public repos only) or `repo` (if monitoring private repositories) plus `read:user`.
-4. To disconnect or verify credentials at any time, run **GitGuard: Disconnect GitHub** or **GitGuard: Check GitHub Connection** (or use the sidebar **Check** / **Disconnect** buttons).
+4. To disconnect or verify credentials at any time, run **GuitGuardX: Disconnect GitHub** or **GuitGuardX: Check GitHub Connection** (or use the sidebar **Check** / **Disconnect** buttons).
 
 ---
 
 ## Configuration Settings
 
-Configure under **Settings → Extensions → GitGuard** (`gitguard.*`):
+Configure under **Settings → Extensions → GuitGuardX** (`gitguard.*`):
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
@@ -74,7 +74,7 @@ Configure under **Settings → Extensions → GitGuard** (`gitguard.*`):
 - **Credential Isolation:** Tokens live only in `vscode.SecretStorage`. They are never written to settings, files, logs, or Webview HTML/messages.
 - **Redaction:** `redactSensitiveTokens` and `sanitizeGitMessage` scrub `ghp_`/`gho_`/`github_pat_` tokens, `Bearer`/`token` headers, and embedded URL credentials from all error surfaces.
 - **Strict Transport & CSP:** All GitHub REST/OAuth calls enforce `https://` via `node:https`. Webviews use per-render cryptographic nonces (`default-src 'none'`), HTML escaping, and strict `https://github.com` validation before `vscode.env.openExternal`.
-- **Non-Destructive:** GitGuard never runs automatic `push`, `pull`, `merge`, `rebase`, or `reset`.
+- **Non-Destructive:** GuitGuardX never runs automatic `push`, `pull`, `merge`, `rebase`, or `reset`.
 - **API Rate Limits:** `GitHubCoordinator` caches repository/PR/commit responses for `gitguard.github.autoRefreshIntervalMinutes`, restricts PR review/check enrichment to the top 5 PRs, avoids unauthenticated background polling when disconnected, and surfaces `403`/`429` rate-limit reset times clearly.
 
 ---
@@ -143,7 +143,7 @@ All GitHub API tests run completely offline using mocked `IHttpTransport` and in
 ## Manual Testing Inside Antigravity IDE
 
 1. Open `/home/johnson/Documents/Projects/Gitguard` in Antigravity IDE and press `F5` to launch the **Extension Development Host**.
-2. Open a repository with a `github.com` remote (HTTPS or SSH) and open the **GitGuard** sidebar.
+2. Open a repository with a `github.com` remote (HTTPS or SSH) and open the **GuitGuardX** sidebar.
 3. Click **Connect GitHub**, connect via OAuth Device Flow (with `gitguard.github.oauthClientId` configured) or a Personal Access Token, and verify:
    - **GitHub Connection** shows your account, method, and scopes (never your token).
    - **Repository Information** shows owner/repo, visibility, default branch, and opens GitHub when clicking **Open**.

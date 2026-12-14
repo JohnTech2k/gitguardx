@@ -109,8 +109,8 @@ function isAllowedGitHubExternalUrl(rawUrl: string): boolean {
 }
 
 async function emitReminderPopup(reminder: PushReminder): Promise<void> {
-  const title = `GitGuard: ${reminder.title} — ${reminder.message}`;
-  const actionOpen = 'Open GitGuard';
+  const title = `GuitGuardX: ${reminder.title} — ${reminder.message}`;
+  const actionOpen = 'Open GuitGuardX';
   const actionSettings = 'Configure Reminders';
 
   const selection =
@@ -180,7 +180,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const patOption = 'Personal Access Token (SecretStorage)';
 
     const choice = await vscode.window.showQuickPick([deviceOption, patOption], {
-      placeHolder: 'Choose a secure GitHub authentication method for GitGuard',
+      placeHolder: 'Choose a secure GitHub authentication method for GuitGuardX',
     });
 
     if (!choice) {
@@ -216,7 +216,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Notification,
-            title: 'GitGuard: Connecting to GitHub',
+            title: 'GuitGuardX: Connecting to GitHub',
             cancellable: true,
           },
           async (progress, token) => {
@@ -237,7 +237,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                   const openBtn = 'Open GitHub Device Page';
                   void vscode.window
                     .showInformationMessage(
-                      `GitGuard GitHub code ${info.userCode} copied to clipboard.`,
+                      `GuitGuardX GitHub code ${info.userCode} copied to clipboard.`,
                       openBtn,
                     )
                     .then((selected) => {
@@ -252,7 +252,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             githubCoordinator.setAuthState(authResult);
             if (authResult.status === 'connected') {
               void vscode.window.showInformationMessage(
-                `GitGuard connected to GitHub as @${authResult.username}.`,
+                `GuitGuardX connected to GitHub as @${authResult.username}.`,
               );
               await githubCoordinator.sync(getCurrentRepository(), {
                 force: true,
@@ -260,7 +260,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 commitHistoryLimit: config.githubCommitHistoryLimit,
               });
             } else if (authResult.status === 'invalid') {
-              void vscode.window.showErrorMessage(`GitGuard: ${authResult.message}`);
+              void vscode.window.showErrorMessage(`GuitGuardX: ${authResult.message}`);
             }
           },
         );
@@ -290,7 +290,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     if (result.status === 'connected') {
       void vscode.window.showInformationMessage(
-        `GitGuard connected to GitHub as @${result.username}.`,
+        `GuitGuardX connected to GitHub as @${result.username}.`,
       );
       await githubCoordinator.sync(getCurrentRepository(), {
         force: true,
@@ -298,26 +298,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         commitHistoryLimit: config.githubCommitHistoryLimit,
       });
     } else if (result.status === 'invalid') {
-      void vscode.window.showErrorMessage(`GitGuard: ${result.message}`);
+      void vscode.window.showErrorMessage(`GuitGuardX: ${result.message}`);
     }
   };
 
   const handleDisconnectGitHub = async (): Promise<void> => {
     const result = await authService.disconnect();
     githubCoordinator.setAuthState(result);
-    void vscode.window.showInformationMessage('GitGuard disconnected from GitHub.');
+    void vscode.window.showInformationMessage('GuitGuardX disconnected from GitHub.');
   };
 
   const handleCheckGitHub = async (): Promise<void> => {
     const state = await githubCoordinator.checkAuth();
     if (state.status === 'connected') {
       void vscode.window.showInformationMessage(
-        `GitGuard: Connected to GitHub as @${state.username}.`,
+        `GuitGuardX: Connected to GitHub as @${state.username}.`,
       );
     } else if (state.status === 'disconnected') {
-      void vscode.window.showInformationMessage('GitGuard: Not connected to GitHub.');
+      void vscode.window.showInformationMessage('GuitGuardX: Not connected to GitHub.');
     } else if (state.status === 'invalid') {
-      void vscode.window.showWarningMessage(`GitGuard: ${state.message}`);
+      void vscode.window.showWarningMessage(`GuitGuardX: ${state.message}`);
     }
   };
 

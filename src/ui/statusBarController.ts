@@ -10,9 +10,9 @@ export class StatusBarController implements vscode.Disposable {
   public constructor() {
     this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.item.command = 'gitguard.openDashboard';
-    this.item.name = 'GitGuard';
-    this.item.text = '$(shield) GitGuard';
-    this.item.tooltip = 'GitGuard: Initializing repository status...';
+    this.item.name = 'GuitGuardX';
+    this.item.text = '$(shield) GuitGuardX';
+    this.item.tooltip = 'GuitGuardX: Initializing repository status...';
     this.item.show();
   }
 
@@ -57,26 +57,26 @@ export class StatusBarController implements vscode.Disposable {
             : 'No active push reminders';
 
         this.item.tooltip = [
-          `GitGuard — ${repositoryName}`,
+          `GuitGuardX — ${repositoryName}`,
           `Branch: ${branchName}`,
           treeText,
           syncText,
           reminderText,
-          'Click to open GitGuard Dashboard',
+          'Click to open GuitGuardX Dashboard',
         ].join('\n');
         break;
       }
       case 'no-workspace':
-        this.item.text = '$(shield) GitGuard: No Workspace';
+        this.item.text = '$(shield) GuitGuardX: No Workspace';
         this.item.tooltip = state.message;
         break;
       case 'not-a-git-repo':
-        this.item.text = '$(shield) GitGuard: Not a Git Repo';
+        this.item.text = '$(shield) GuitGuardX: Not a Git Repo';
         this.item.tooltip = state.message;
         break;
       case 'git-unavailable':
       case 'error':
-        this.item.text = '$(warning) GitGuard';
+        this.item.text = '$(warning) GuitGuardX';
         this.item.tooltip = state.message;
         break;
     }
