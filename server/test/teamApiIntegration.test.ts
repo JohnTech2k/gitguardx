@@ -9,6 +9,7 @@ import { createTeamHttpServer } from '../src/http/server';
 import { InMemoryTeamRepository } from '../src/repositories/inMemoryTeamRepository';
 import { RepositoryError } from '../src/repositories/types';
 import { sha256Hex } from '../src/security/secrets';
+import { CollaborationService } from '../src/services/collaborationService';
 import { WorkspaceService } from '../src/services/workspaceService';
 
 const TEST_SIGNING_SECRET = 'test_signing_secret_at_least_32_characters_long';
@@ -45,11 +46,13 @@ async function startTestServer(options: { allowInsecureHttp?: boolean; trustProx
     config.sessionTtlSeconds,
   );
   const workspaceService = new WorkspaceService(repository);
+  const collaborationService = new CollaborationService(repository, config);
   const server = createTeamHttpServer({
     config,
     repository,
     sessionService,
     workspaceService,
+    collaborationService,
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));

@@ -1,4 +1,14 @@
 export type WorkspaceRole = 'admin' | 'member';
+export type PresenceStatus = 'online' | 'idle' | 'offline';
+export type BranchState = 'branch' | 'detached' | 'unborn';
+export type FileChangeKind =
+  | 'modified'
+  | 'added'
+  | 'deleted'
+  | 'renamed'
+  | 'untracked'
+  | 'conflicted';
+export type ActivityScope = 'working_tree' | 'unpushed_commit';
 
 export interface DeveloperRecord {
   readonly id: string;
@@ -56,10 +66,93 @@ export interface WorkspaceInviteRecord {
   readonly createdAt: Date;
 }
 
+export interface DeveloperPresenceRecord {
+  readonly workspaceId: string;
+  readonly developerId: string;
+  readonly clientInstanceId: string;
+  readonly branchName: string;
+  readonly branchState: BranchState;
+  readonly baseBranch: string | null;
+  readonly headCommitShort: string | null;
+  readonly aheadCount: number;
+  readonly behindCount: number;
+  readonly status: PresenceStatus;
+  readonly lastHeartbeatAt: Date;
+}
+
+export interface DeveloperPresenceWithProfile extends DeveloperPresenceRecord {
+  readonly username: string;
+  readonly displayName: string | null;
+}
+
+export interface FileActivityInputItem {
+  readonly pathKey: string;
+  readonly isHashed: boolean;
+  readonly changeKind: FileChangeKind;
+  readonly scope: ActivityScope;
+}
+
+export interface FileActivityRecord {
+  readonly workspaceId: string;
+  readonly developerId: string;
+  readonly clientInstanceId: string;
+  readonly branchName: string;
+  readonly filePathKey: string;
+  readonly isHashed: boolean;
+  readonly changeKind: FileChangeKind;
+  readonly scope: ActivityScope;
+  readonly updatedAt: Date;
+}
+
+export interface FileActivityWithProfile extends FileActivityRecord {
+  readonly username: string;
+  readonly displayName: string | null;
+  readonly presenceStatus: PresenceStatus;
+}
+
+export interface UpsertPresenceInput {
+  readonly workspaceId: string;
+  readonly developerId: string;
+  readonly clientInstanceId: string;
+  readonly branchName: string;
+  readonly branchState: BranchState;
+  readonly baseBranch: string | null;
+  readonly headCommitShort: string | null;
+  readonly aheadCount: number;
+  readonly behindCount: number;
+  readonly status: PresenceStatus;
+  readonly now?: Date;
+}
+
+export interface ReplaceFileActivitiesInput {
+  readonly workspaceId: string;
+  readonly developerId: string;
+  readonly clientInstanceId: string;
+  readonly branchName: string;
+  readonly files: readonly FileActivityInputItem[];
+  readonly now?: Date;
+}
+
+export interface CleanupOptions {
+  readonly now?: Date;
+  readonly presenceIdleSeconds: number;
+  readonly presenceTtlSeconds: number;
+  readonly activityRetentionHours: number;
+}
+
+export interface CleanupResult {
+  readonly affectedWorkspaceIds: readonly string[];
+  readonly markedIdleCount: number;
+  readonly markedOfflineCount: number;
+  readonly purgedActivitiesCount: number;
+  readonly purgedPresenceCount: number;
+}
+
 export type RepositoryErrorCode =
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'FORBIDDEN'
+  | 'SHARING_PAUSED'
   | 'INVITE_INVALID'
   | 'INVITE_EXPIRED'
   | 'INVITE_EXHAUSTED'
@@ -157,6 +250,37 @@ export interface ITeamRepository {
   revokeInvite(workspaceId: string, inviteId: string): Promise<WorkspaceInviteRecord>;
 
   redeemInvite(input: RedeemInviteInput): Promise<WorkspaceMembershipBundle>;
+
+  upsertPresence(input: UpsertPresenceInput): Promise<DeveloperPresenceWithProfile>;
+
+  touchPresenceHeartbeat(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+    now?: Date,
+  ): Promise<DeveloperPresenceWithProfile | null>;
+
+  markPresenceOffline(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+  ): Promise<DeveloperPresenceWithProfile | null>;
+
+  listPresenceForWorkspace(workspaceId: string): Promise<DeveloperPresenceWithProfile[]>;
+
+  replaceClientFileActivities(
+    input: ReplaceFileActivitiesInput,
+  ): Promise<FileActivityWithProfile[]>;
+
+  clearClientActivity(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+  ): Promise<void>;
+
+  listFileActivitiesForWorkspace(workspaceId: string): Promise<FileActivityWithProfile[]>;
+
+  runRetentionCleanup(options: CleanupOptions): Promise<CleanupResult>;
 
   healthCheck(): Promise<boolean>;
 }

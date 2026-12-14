@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import {
+  CleanupOptions,
+  CleanupResult,
   CreateInviteInput,
   CreateWorkspaceInput,
+  DeveloperPresenceRecord,
+  DeveloperPresenceWithProfile,
   DeveloperRecord,
+  FileActivityRecord,
+  FileActivityWithProfile,
   ITeamRepository,
   RedeemInviteInput,
+  ReplaceFileActivitiesInput,
   RepositoryError,
   TeamSessionRecord,
+  UpsertPresenceInput,
   WorkspaceInviteRecord,
   WorkspaceMemberRecord,
   WorkspaceMemberWithProfile,
@@ -17,6 +25,10 @@ import {
 
 function memberKey(workspaceId: string, developerId: string): string {
   return `${workspaceId}::${developerId}`;
+}
+
+function clientKey(workspaceId: string, developerId: string, clientInstanceId: string): string {
+  return `${workspaceId}::${developerId}::${clientInstanceId}`;
 }
 
 /**
@@ -30,6 +42,8 @@ export class InMemoryTeamRepository implements ITeamRepository {
   private readonly membersByKey = new Map<string, WorkspaceMemberRecord>();
   private readonly invitesById = new Map<string, WorkspaceInviteRecord>();
   private readonly inviteIdByTokenHash = new Map<string, string>();
+  private readonly presenceByClientKey = new Map<string, DeveloperPresenceRecord>();
+  private readonly activitiesByClientKey = new Map<string, FileActivityRecord[]>();
 
   public async upsertGitHubDeveloper(input: {
     readonly githubUserId: number;
@@ -214,6 +228,17 @@ export class InMemoryTeamRepository implements ITeamRepository {
       sharingPaused,
     };
     this.membersByKey.set(key, updated);
+
+    if (sharingPaused) {
+      const prefix = `${workspaceId}::${developerId}::`;
+      for (const [cKey, presence] of this.presenceByClientKey.entries()) {
+        if (cKey.startsWith(prefix)) {
+          this.presenceByClientKey.set(cKey, { ...presence, status: 'offline' });
+          this.activitiesByClientKey.delete(cKey);
+        }
+      }
+    }
+
     return updated;
   }
 
@@ -268,6 +293,18 @@ export class InMemoryTeamRepository implements ITeamRepository {
       }
     }
 
+    const prefix = `${workspaceId}::${targetDeveloperId}::`;
+    for (const cKey of Array.from(this.presenceByClientKey.keys())) {
+      if (cKey.startsWith(prefix)) {
+        this.presenceByClientKey.delete(cKey);
+      }
+    }
+    for (const cKey of Array.from(this.activitiesByClientKey.keys())) {
+      if (cKey.startsWith(prefix)) {
+        this.activitiesByClientKey.delete(cKey);
+      }
+    }
+
     this.membersByKey.delete(key);
   }
 
@@ -292,7 +329,7 @@ export class InMemoryTeamRepository implements ITeamRepository {
     };
 
     this.invitesById.set(invite.id, invite);
-    this.inviteIdByTokenHash.set(invite.tokenHash, invite.id);
+    this.inviteIdByTokenHash.set(input.tokenHash, invite.id);
     return invite;
   }
 
@@ -385,6 +422,260 @@ export class InMemoryTeamRepository implements ITeamRepository {
     this.membersByKey.set(key, membership);
 
     return { workspace, membership };
+  }
+
+  public async upsertPresence(input: UpsertPresenceInput): Promise<DeveloperPresenceWithProfile> {
+    const dev = this.developersById.get(input.developerId);
+    if (!dev) {
+      throw new RepositoryError('NOT_FOUND', 'Developer not found.');
+    }
+
+    const now = input.now ?? new Date();
+    const record: DeveloperPresenceRecord = {
+      workspaceId: input.workspaceId,
+      developerId: input.developerId,
+      clientInstanceId: input.clientInstanceId,
+      branchName: input.branchName,
+      branchState: input.branchState,
+      baseBranch: input.baseBranch,
+      headCommitShort: input.headCommitShort,
+      aheadCount: input.aheadCount,
+      behindCount: input.behindCount,
+      status: input.status,
+      lastHeartbeatAt: now,
+    };
+
+    this.presenceByClientKey.set(
+      clientKey(input.workspaceId, input.developerId, input.clientInstanceId),
+      record,
+    );
+
+    return {
+      ...record,
+      username: dev.username,
+      displayName: dev.displayName,
+    };
+  }
+
+  public async touchPresenceHeartbeat(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+    now: Date = new Date(),
+  ): Promise<DeveloperPresenceWithProfile | null> {
+    const key = clientKey(workspaceId, developerId, clientInstanceId);
+    const existing = this.presenceByClientKey.get(key);
+    if (!existing) {
+      return null;
+    }
+
+    const dev = this.developersById.get(developerId);
+    if (!dev) {
+      return null;
+    }
+
+    const updated: DeveloperPresenceRecord = {
+      ...existing,
+      status: existing.status === 'offline' ? 'online' : existing.status,
+      lastHeartbeatAt: now,
+    };
+    this.presenceByClientKey.set(key, updated);
+
+    return {
+      ...updated,
+      username: dev.username,
+      displayName: dev.displayName,
+    };
+  }
+
+  public async markPresenceOffline(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+  ): Promise<DeveloperPresenceWithProfile | null> {
+    const key = clientKey(workspaceId, developerId, clientInstanceId);
+    const existing = this.presenceByClientKey.get(key);
+    if (!existing) {
+      return null;
+    }
+
+    const dev = this.developersById.get(developerId);
+    if (!dev) {
+      return null;
+    }
+
+    const updated: DeveloperPresenceRecord = {
+      ...existing,
+      status: 'offline',
+    };
+    this.presenceByClientKey.set(key, updated);
+
+    return {
+      ...updated,
+      username: dev.username,
+      displayName: dev.displayName,
+    };
+  }
+
+  public async listPresenceForWorkspace(
+    workspaceId: string,
+  ): Promise<DeveloperPresenceWithProfile[]> {
+    const list: DeveloperPresenceWithProfile[] = [];
+    for (const presence of this.presenceByClientKey.values()) {
+      if (presence.workspaceId !== workspaceId) {
+        continue;
+      }
+      const dev = this.developersById.get(presence.developerId);
+      if (dev) {
+        list.push({
+          ...presence,
+          username: dev.username,
+          displayName: dev.displayName,
+        });
+      }
+    }
+    return list.sort((a, b) => b.lastHeartbeatAt.getTime() - a.lastHeartbeatAt.getTime());
+  }
+
+  public async replaceClientFileActivities(
+    input: ReplaceFileActivitiesInput,
+  ): Promise<FileActivityWithProfile[]> {
+    const dev = this.developersById.get(input.developerId);
+    if (!dev) {
+      throw new RepositoryError('NOT_FOUND', 'Developer not found.');
+    }
+
+    const now = input.now ?? new Date();
+    const key = clientKey(input.workspaceId, input.developerId, input.clientInstanceId);
+    const records: FileActivityRecord[] = input.files.map((item) => ({
+      workspaceId: input.workspaceId,
+      developerId: input.developerId,
+      clientInstanceId: input.clientInstanceId,
+      branchName: input.branchName,
+      filePathKey: item.pathKey,
+      isHashed: item.isHashed,
+      changeKind: item.changeKind,
+      scope: item.scope,
+      updatedAt: now,
+    }));
+
+    if (records.length === 0) {
+      this.activitiesByClientKey.delete(key);
+    } else {
+      this.activitiesByClientKey.set(key, records);
+    }
+
+    const presence = this.presenceByClientKey.get(key);
+    const presenceStatus = presence?.status ?? 'online';
+
+    return records.map((rec) => ({
+      ...rec,
+      username: dev.username,
+      displayName: dev.displayName,
+      presenceStatus,
+    }));
+  }
+
+  public async clearClientActivity(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+  ): Promise<void> {
+    const key = clientKey(workspaceId, developerId, clientInstanceId);
+    this.activitiesByClientKey.delete(key);
+
+    const existingPresence = this.presenceByClientKey.get(key);
+    if (existingPresence) {
+      this.presenceByClientKey.set(key, {
+        ...existingPresence,
+        status: 'offline',
+      });
+    }
+  }
+
+  public async listFileActivitiesForWorkspace(
+    workspaceId: string,
+  ): Promise<FileActivityWithProfile[]> {
+    const list: FileActivityWithProfile[] = [];
+    for (const [key, records] of this.activitiesByClientKey.entries()) {
+      if (!key.startsWith(`${workspaceId}::`)) {
+        continue;
+      }
+      const presence = this.presenceByClientKey.get(key);
+      const presenceStatus = presence?.status ?? 'online';
+      for (const rec of records) {
+        const dev = this.developersById.get(rec.developerId);
+        if (dev) {
+          list.push({
+            ...rec,
+            username: dev.username,
+            displayName: dev.displayName,
+            presenceStatus,
+          });
+        }
+      }
+    }
+    return list;
+  }
+
+  public async runRetentionCleanup(options: CleanupOptions): Promise<CleanupResult> {
+    const nowMs = (options.now ?? new Date()).getTime();
+    const idleCutoffMs = nowMs - options.presenceIdleSeconds * 1000;
+    const ttlCutoffMs = nowMs - options.presenceTtlSeconds * 1000;
+    const retentionCutoffMs = nowMs - options.activityRetentionHours * 3600 * 1000;
+
+    const affected = new Set<string>();
+    let markedIdleCount = 0;
+    let markedOfflineCount = 0;
+    let purgedActivitiesCount = 0;
+    let purgedPresenceCount = 0;
+
+    for (const [cKey, presence] of this.presenceByClientKey.entries()) {
+      const hbMs = presence.lastHeartbeatAt.getTime();
+
+      if (presence.status !== 'offline' && hbMs <= ttlCutoffMs) {
+        this.presenceByClientKey.set(cKey, { ...presence, status: 'offline' });
+        markedOfflineCount += 1;
+        affected.add(presence.workspaceId);
+
+        const existingActivities = this.activitiesByClientKey.get(cKey);
+        if (existingActivities && existingActivities.length > 0) {
+          purgedActivitiesCount += existingActivities.length;
+          this.activitiesByClientKey.delete(cKey);
+        }
+      } else if (presence.status === 'online' && hbMs <= idleCutoffMs) {
+        this.presenceByClientKey.set(cKey, { ...presence, status: 'idle' });
+        markedIdleCount += 1;
+        affected.add(presence.workspaceId);
+      } else if (presence.status === 'offline' && hbMs <= retentionCutoffMs) {
+        this.presenceByClientKey.delete(cKey);
+        purgedPresenceCount += 1;
+        affected.add(presence.workspaceId);
+      }
+    }
+
+    for (const [cKey, records] of this.activitiesByClientKey.entries()) {
+      const kept = records.filter((rec) => rec.updatedAt.getTime() > retentionCutoffMs);
+      if (kept.length !== records.length) {
+        purgedActivitiesCount += records.length - kept.length;
+        if (records[0]) {
+          affected.add(records[0].workspaceId);
+        }
+        if (kept.length === 0) {
+          this.activitiesByClientKey.delete(cKey);
+        } else {
+          this.activitiesByClientKey.set(cKey, kept);
+        }
+      }
+    }
+
+    return {
+      affectedWorkspaceIds: Array.from(affected),
+      markedIdleCount,
+      markedOfflineCount,
+      purgedActivitiesCount,
+      purgedPresenceCount,
+    };
   }
 
   public async healthCheck(): Promise<boolean> {

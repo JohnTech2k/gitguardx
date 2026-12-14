@@ -11,6 +11,13 @@ export interface ServerConfig {
   readonly sessionTtlSeconds: number;
   readonly allowInsecureHttp: boolean;
   readonly trustProxyHttps: boolean;
+  readonly heartbeatIntervalSeconds: number;
+  readonly presenceIdleSeconds: number;
+  readonly presenceTtlSeconds: number;
+  readonly activityRetentionHours: number;
+  readonly cleanupIntervalSeconds: number;
+  readonly wsMaxPayloadBytes: number;
+  readonly wsMaxMessagesPerWindow: number;
 }
 
 export interface ConfigParseOptions {
@@ -112,6 +119,56 @@ export function parseServerConfig(
     throw new Error('ALLOW_INSECURE_HTTP cannot be true in production.');
   }
 
+  const heartbeatIntervalSeconds = parseIntInRange(
+    env.HEARTBEAT_INTERVAL_SECONDS,
+    30,
+    5,
+    300,
+    'HEARTBEAT_INTERVAL_SECONDS',
+  );
+  const presenceIdleSeconds = parseIntInRange(
+    env.PRESENCE_IDLE_SECONDS,
+    120,
+    10,
+    3600,
+    'PRESENCE_IDLE_SECONDS',
+  );
+  const presenceTtlSeconds = parseIntInRange(
+    env.PRESENCE_TTL_SECONDS,
+    300,
+    15,
+    3600,
+    'PRESENCE_TTL_SECONDS',
+  );
+  const activityRetentionHours = parseIntInRange(
+    env.ACTIVITY_RETENTION_HOURS,
+    24,
+    1,
+    168,
+    'ACTIVITY_RETENTION_HOURS',
+  );
+  const cleanupIntervalSeconds = parseIntInRange(
+    env.CLEANUP_INTERVAL_SECONDS,
+    60,
+    5,
+    3600,
+    'CLEANUP_INTERVAL_SECONDS',
+  );
+  const wsMaxPayloadBytes = parseIntInRange(
+    env.WS_MAX_PAYLOAD_BYTES,
+    16384,
+    1024,
+    65536,
+    'WS_MAX_PAYLOAD_BYTES',
+  );
+  const wsMaxMessagesPerWindow = parseIntInRange(
+    env.WS_MAX_MESSAGES_PER_WINDOW,
+    30,
+    5,
+    300,
+    'WS_MAX_MESSAGES_PER_WINDOW',
+  );
+
   return {
     nodeEnv,
     port,
@@ -122,5 +179,12 @@ export function parseServerConfig(
     sessionTtlSeconds,
     allowInsecureHttp,
     trustProxyHttps,
+    heartbeatIntervalSeconds,
+    presenceIdleSeconds,
+    presenceTtlSeconds,
+    activityRetentionHours,
+    cleanupIntervalSeconds,
+    wsMaxPayloadBytes,
+    wsMaxMessagesPerWindow,
   };
 }

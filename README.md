@@ -4,12 +4,7 @@
 
 GuitGuardX is an Antigravity IDE (VS Code-compatible) extension designed to help individual developers and engineering teams monitor Git repository state, track GitHub activity, coordinate branches, and prevent merge conflicts before they happen.
 
-> **Current Stage:** Phase 4 (Stage 1 — Team Backend Foundation) implemented and unit/integration-tested in `server/` with `InMemoryTeamRepository` and mocked `pg.Pool`; Phases 1–3 remain operational (36/36 extension tests passing).
-
-### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
+> **Current Stage:** Phase 4 (Stages 1 & 2 — Team Backend Foundation & Real-Time Collaboration Engine) implemented and tested in `server/` (`14/14` server tests with `InMemoryTeamRepository`, mocked `pg.Pool`, and live local WebSocket tests); Phases 1–3 extension features remain operational (`36/36` extension tests passing).
 
 ---
 
@@ -41,10 +36,16 @@ GuitGuardX is an Antigravity IDE (VS Code-compatible) extension designed to help
 - **Dashboard Integration:**
   - Preserves all 6 local Git sections and adds 5 **GitHub Intelligence** sections: **GitHub Connection**, **Repository Information**, **Remote Branches**, **Pull Requests**, and **GitHub API Commit History**.
 
-### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
+### Phase 4 — Team Collaboration Backend (`server/`)
+- **Stage 1 — Backend Foundation:**
+  - Standalone TypeScript backend using Node's built-in `node:http` and `pg` (`PostgreSQL`), plus `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
+  - Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff/keystroke field rejection.
+- **Stage 2 — Real-Time Collaboration Engine:**
+  - **Authenticated WebSocket Gateway (`TeamWebSocketGateway`, `ws`):** Authenticates `Authorization: Bearer <token>` on HTTP `upgrade` (rejecting query-string tokens), enforces workspace membership and unpaused sharing status, enforces max payload size (`WS_MAX_PAYLOAD_BYTES`) and per-socket rate limits (`WS_MAX_MESSAGES_PER_WINDOW`), and broadcasts `workspace_snapshot`, `member_presence_changed`, and `overlap_alerts_updated` with duplicate-event suppression.
+  - **Presence & Heartbeats:** Tracks `online`, `idle`, and `offline` states, branch name/state, base branch, short HEAD SHA, ahead/behind counts, and heartbeats per `clientInstanceId`.
+  - **File Activity & Overlap Engine (`detectFileOverlaps`):** Accepts repo-relative POSIX paths or HMAC blind-index digests (`working_tree` and `unpushed_commit`), rejects absolute paths and `..` traversal, and emits `HIGH` (same-branch) and `MEDIUM` (cross-branch) coordination warnings when multiple active developers share a file key.
+  - **REST Polling Fallback:** `GET /api/v1/workspaces/:id/state`, `PUT /api/v1/workspaces/:id/presence`, `PUT /api/v1/workspaces/:id/activity`, and `DELETE /api/v1/workspaces/:id/activity` share the exact same `CollaborationService` auth, validation, and broadcast pipeline.
+  - **TTL & Retention Cleanup (`CleanupScheduler`):** Periodically transitions stale presence `online` → `idle` → `offline` and purges expired activity while preserving active sessions and other IDE instances for the same developer.
 
 ---
 
@@ -59,34 +60,14 @@ GuitGuardX is an Antigravity IDE (VS Code-compatible) extension designed to help
    - **Classic PAT / OAuth scopes:** `public_repo` (public repos only) or `repo` (if monitoring private repositories) plus `read:user`.
 4. To disconnect or verify credentials at any time, run **GuitGuardX: Disconnect GitHub** or **GuitGuardX: Check GitHub Connection** (or use the sidebar **Check** / **Disconnect** buttons).
 
-### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
-
 ---
 
-## Configuration Settings
+## Configuration Settings (Extension)
 
 Configure under **Settings → Extensions → GuitGuardX** (`gitguard.*`):
 
 | Setting | Default | Description |
-| :### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
-
---- | :### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
-
---- | :### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
-
---- |
+| :--- | :--- | :--- |
 | `gitguard.reminders.enabled` | `true` | Enable or disable reminder popup notifications. |
 | `gitguard.reminders.frequencyMinutes` | `30` | Minimum interval in minutes between reminder popups. |
 | `gitguard.reminders.pendingChangesThresholdMinutes` | `30` | Minutes uncommitted changes can remain pending before reminding. |
@@ -97,25 +78,15 @@ Configure under **Settings → Extensions → GuitGuardX** (`gitguard.*`):
 | `gitguard.github.autoRefreshIntervalMinutes` | `5` | Minimum minutes between automatic GitHub API refreshes. |
 | `gitguard.github.commitHistoryLimit` | `10` | Commits per page (1–50) for GitHub Commit History. |
 
-### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
-
 ---
 
 ## Security Architecture & API Limits
 
-- **Credential Isolation:** Tokens live only in `vscode.SecretStorage`. They are never written to settings, files, logs, or Webview HTML/messages.
-- **Redaction:** `redactSensitiveTokens` and `sanitizeGitMessage` scrub `ghp_`/`gho_`/`github_pat_` tokens, `Bearer`/`token` headers, and embedded URL credentials from all error surfaces.
-- **Strict Transport & CSP:** All GitHub REST/OAuth calls enforce `https://` via `node:https`. Webviews use per-render cryptographic nonces (`default-src 'none'`), HTML escaping, and strict `https://github.com` validation before `vscode.env.openExternal`.
+- **Credential Isolation:** Extension tokens live only in `vscode.SecretStorage`; backend sessions use HMAC-SHA256 signed tokens stored hashed in `team_sessions`; tokens are never accepted in URL query strings.
+- **Redaction:** `redactSensitiveTokens`, `redactSecrets`, and `sanitizeGitMessage` scrub GitHub tokens, session/invite secrets, `Bearer` headers, and DB/URL credentials from error outputs.
+- **Zero Source Code Transmitted:** `assertNoSourceCodeFields` and `validateRepoRelativePathKey` reject source code, diffs, keystrokes, absolute paths, and `..` traversal; optional HMAC blind indexing hides filenames even from the server.
+- **Strict Transport & CSP:** GitHub REST/OAuth calls enforce `https://`. Production server mode forbids `ALLOW_INSECURE_HTTP=true` and requires TLS (`https://` / `wss://`). Extension Webviews enforce per-render CSP nonces (`default-src 'none'`), HTML escaping, and strict `https://github.com` validation before `vscode.env.openExternal`.
 - **Non-Destructive:** GuitGuardX never runs automatic `push`, `pull`, `merge`, `rebase`, or `reset`.
-- **API Rate Limits:** `GitHubCoordinator` caches repository/PR/commit responses for `gitguard.github.autoRefreshIntervalMinutes`, restricts PR review/check enrichment to the top 5 PRs, avoids unauthenticated background polling when disconnected, and surfaces `403`/`429` rate-limit reset times clearly.
-
-### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
 
 ---
 
@@ -128,52 +99,29 @@ Gitguard/
 │   └── tasks.json                       # Default TypeScript build task
 ├── media/
 │   └── gitguard-icon.svg                # Activity Bar vector icon
-├── src/
-│   ├── extension.ts                     # Activation, commands, settings, watchers
-│   ├── extensionWiring.ts               # Shared service wiring helpers
+├── src/                                 # VS Code / Antigravity Extension (Phases 1–3)
+│   ├── extension.ts
+│   ├── extensionWiring.ts
 │   ├── git/
-│   │   ├── gitExecutor.ts               # Safe Git CLI execution (execFile) & redaction
-│   │   └── gitRepositoryDetector.ts     # Porcelain v2 parser, commit logs, safe fetch
 │   ├── github/
-│   │   ├── githubApiClient.ts           # HTTPS-only GitHub client, rate limits, redaction
-│   │   ├── githubAuthService.ts         # SecretStorage lifecycle, Device Flow & PAT auth
-│   │   ├── githubCommitService.ts       # Paginated GitHub Commit History API service
-│   │   ├── githubCoordinator.ts         # Caching, throttling, & GitHub state orchestration
-│   │   ├── githubRepositoryService.ts   # Remote URL parsing, repo metadata & branches
-│   │   └── pullRequestService.ts        # Open & branch PRs, review & CI check status
 │   ├── monitoring/
-│   │   ├── pushReminderService.ts       # Reminder evaluation, deduplication, throttling
-│   │   └── refreshController.ts         # Debounced & coalesced refresh coordinator
 │   ├── types/
-│   │   ├── git.ts                       # Local Git & dashboard view-model types
-│   │   └── github.ts                    # GitHub domain models
 │   ├── ui/
-│   │   ├── dashboardRenderer.ts         # Pure CSP-hardened HTML dashboard renderer
-│   │   ├── sidebarProvider.ts           # WebviewViewProvider message & render bridge
-│   │   └── statusBarController.ts       # Status bar branch, change, & sync summary
 │   └── utils/
-│       └── html.ts                      # HTML escaping & cryptographic nonce generator
-├── test/
-│   ├── dashboardRenderer.test.ts        # Dashboard disconnected/connected/loading/XSS tests
-│   ├── gitRepositoryDetector.test.ts    # Porcelain v2 & local repo tests
-│   ├── githubAuth.test.ts               # SecretStorage, Device Flow, & redaction tests
-│   ├── githubCommitService.test.ts      # Commit history & pagination tests
-│   ├── githubRepository.test.ts         # HTTPS/SSH/non-GitHub/multi-remote tests
-│   ├── phase2Monitoring.test.ts         # Remote fetch, reminders, & refresh tests
-│   ├── pullRequestService.test.ts       # PR states, reviews, checks, & rate-limit tests
-│   └── simpleSmoke.test.ts              # End-to-end sample repository smoke test
-├── server/                              # Phase 4 Stage 1 Team Collaboration Backend
+├── test/                                # Extension automated tests (36 tests)
+├── server/                              # Phase 4 Team Collaboration Backend (Stages 1–2)
 │   ├── migrations/
-│   │   └── 001_initial_schema.sql       # PostgreSQL schema (developers, sessions, workspaces, invites, presence, file_activities)
+│   │   └── 001_initial_schema.sql
 │   ├── src/
-│   │   ├── auth/                        # GitHub token verifier & HMAC session service
-│   │   ├── config/                      # Environment configuration validator
-│   │   ├── db/                          # Transactional SQL migration runner
-│   │   ├── http/                        # Built-in node:http server & strict payload validation
-│   │   ├── repositories/                # ITeamRepository, Postgres & In-Memory adapters
-│   │   ├── security/                    # Secret hashing, HMAC signing & token redaction
-│   │   └── services/                    # Workspace RBAC & invite lifecycle service
-│   ├── test/                            # Stage 1 security, RBAC/HTTP API & mocked pg tests
+│   │   ├── auth/
+│   │   ├── config/
+│   │   ├── db/
+│   │   ├── http/
+│   │   ├── repositories/
+│   │   ├── security/
+│   │   ├── services/
+│   │   └── ws/
+│   ├── test/                            # Server automated tests (14 tests + optional live PG)
 │   ├── .env.example
 │   ├── package.json
 │   └── tsconfig.json
@@ -182,11 +130,6 @@ Gitguard/
 ├── .vscodeignore
 └── README.md
 ```
-
-### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
 
 ---
 
@@ -200,7 +143,7 @@ npm run typecheck
 npm test
 ```
 
-Team backend tests (Phase 4 Stage 1):
+Team backend tests (Phase 4 Stages 1–2):
 
 ```bash
 npm --prefix server install
@@ -208,7 +151,7 @@ npm --prefix server run typecheck
 npm --prefix server test
 ```
 
-All GitHub API extension tests use mocked `IHttpTransport` and in-memory `ISecretStore`. All Stage 1 server tests run without Docker or a live database using `InMemoryTeamRepository` and a mocked `pg.Pool` (plus an optional live PostgreSQL test suite skipped unless `GITGUARD_TEST_DATABASE_URL` is set).
+All GitHub API extension tests use mocked `IHttpTransport` and in-memory `ISecretStore`. All Stage 1–2 server tests run without Docker or a live database using `InMemoryTeamRepository`, mocked `pg.Pool`, and local `ws` clients (plus an optional live PostgreSQL test suite skipped unless `GITGUARD_TEST_DATABASE_URL` is set).
 
 ## PostgreSQL Setup (Local or Managed)
 
@@ -216,14 +159,14 @@ All GitHub API extension tests use mocked `IHttpTransport` and in-memory `ISecre
 2. Configure environment variables from `server/.env.example`:
    ```bash
    cp server/.env.example server/.env
-   # Set DATABASE_URL, DATABASE_SSL (require/verify-full for managed Postgres), and a random 32+ char SESSION_SIGNING_SECRET
+   # Set DATABASE_URL, DATABASE_SSL, SESSION_SIGNING_SECRET, and optional heartbeat/TTL values
    ```
 3. Compile and apply SQL migrations:
    ```bash
    npm --prefix server run compile
    npm --prefix server run migrate
    ```
-4. Start the Stage 1 team server:
+4. Start the team server:
    ```bash
    npm --prefix server start
    ```
@@ -236,37 +179,21 @@ All GitHub API extension tests use mocked `IHttpTransport` and in-memory `ISecre
 
 1. Open `/home/johnson/Documents/Projects/Gitguard` in Antigravity IDE and press `F5` to launch the **Extension Development Host**.
 2. Open a repository with a `github.com` remote (HTTPS or SSH) and open the **GuitGuardX** sidebar.
-3. Click **Connect GitHub**, connect via OAuth Device Flow (with `gitguard.github.oauthClientId` configured) or a Personal Access Token, and verify:
-   - **GitHub Connection** shows your account, method, and scopes (never your token).
-   - **Repository Information** shows owner/repo, visibility, default branch, and opens GitHub when clicking **Open**.
-   - **Remote Branches** lists remote branches and highlights the active branch match.
-   - **Pull Requests** displays open PRs and current-branch PRs with draft, review, and check indicators.
-   - **GitHub API Commit History** loads commits and paginates with **Previous** / **Next**.
-4. Test **Disconnect**, invalid/revoked tokens, non-GitHub remotes (e.g., GitLab), and rate-limit/offline error handling.
-
-### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
+3. Click **Connect GitHub**, connect via OAuth Device Flow or a Personal Access Token, and verify repository metadata, remote branches, pull requests, and commit history.
 
 ---
 
 ## Known Limitations
 
-- **Antigravity IDE Live Verification Pending:** Automated tests use mocked HTTP transports and in-memory secret storage; Extension Development Host (`F5`) testing with live GitHub repositories and `vscode.SecretStorage` has not yet been executed from this terminal session.
-- **GitHub.com Host Scope:** `parseGitHubRemoteUrl` currently targets `github.com` rather than custom GitHub Enterprise Server domains.
-- **Branch & PR Display Caps:** Remote branches list up to 50 fetched branches (20 rendered in the sidebar); PR review/check enrichment is capped at the top 5 PRs per refresh to conserve API rate limit.
-- **No Conflict Prediction Yet:** Phase 3 monitors GitHub metadata and PRs only; overlapping file detection and isolated merge testing belong to Phase 5.
-
-### Phase 4 — Team Collaboration (Stage 1: Backend Foundation)
-- Standalone TypeScript backend in `server/` using Node's built-in `node:http` (no external HTTP framework) and `pg` (`PostgreSQL`).
-- Repository abstraction (`ITeamRepository`) with `PostgresTeamRepository` (parameterized queries + `FOR UPDATE` transactional invite locking) and `InMemoryTeamRepository` for automated tests without a running PostgreSQL server.
-- Short-lived HMAC-SHA256 signed & revokable team session tokens (`team_sessions`), multi-instance developer tracking (`clientInstanceId`), hashed single/bounded-use invites (`SHA-256`), RBAC (`admin` / `member`), workspace isolation, explicit Pause Sharing & Leave Workspace endpoints, and source-code/diff field rejection.
+- **Live PostgreSQL Verification Pending:** `PostgresTeamRepository` is tested via a mocked `pg.Pool`; live PostgreSQL integration requires setting `GITGUARD_TEST_DATABASE_URL`.
+- **Antigravity IDE Live Phase 3 Verification Pending:** Extension Development Host (`F5`) testing with live GitHub repositories and `vscode.SecretStorage` has not been executed from this CLI.
+- **Stage 3+ Extension Team Client Not Yet Wired:** The extension `src/team/` client, HMAC path hashing client helper, and Team Dashboard UI sections are not yet implemented (Stages 3–5).
+- **Coordination Warnings Only:** Phase 4 overlap detection flags shared file activity keys (`HIGH`/`MEDIUM`/`LOW`) as coordination warnings; isolated merge simulation belongs to Phase 5.
 
 ---
 
 ## Remaining Roadmap
 
-- **Phase 4 — Team Collaboration (Remaining Stages):** Stage 2 (WebSocket gateway, presence heartbeats, overlap engine, retention cleanup), Stage 3 (Extension `src/team/` client & commands), Stage 4 (opt-in activity publishing & HMAC blind indexing), and Stage 5 (dashboard integration).
-- **Phase 5 — Conflict Intelligence:** Overlapping file detection, isolated temporary worktree merge testing, risk classification (`LOW`, `MEDIUM`, `HIGH`, `BLOCKED`), and safe next-action guidance.
+- **Phase 4 — Team Collaboration (Stages 3–5):** Extension `src/team/` auth/workspace/realtime client (with REST polling fallback), opt-in activity publishing & client-side HMAC blind indexing, and Team Dashboard integration.
+- **Phase 5 — Conflict Intelligence:** Branch comparison, overlapping file analysis, isolated temporary worktree merge testing, risk classification (`LOW`, `MEDIUM`, `HIGH`, `BLOCKED`), and safe next-action guidance.
 - **Phase 6 — Testing & Release:** Extension host integration tests, security review, performance optimization, and `.vsix` packaging.

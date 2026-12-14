@@ -1,13 +1,23 @@
 import { Pool, PoolClient, PoolConfig } from 'pg';
 import { DatabaseSslMode } from '../config/env';
 import {
+  ActivityScope,
+  BranchState,
+  CleanupOptions,
+  CleanupResult,
   CreateInviteInput,
   CreateWorkspaceInput,
+  DeveloperPresenceWithProfile,
   DeveloperRecord,
+  FileActivityWithProfile,
+  FileChangeKind,
   ITeamRepository,
+  PresenceStatus,
   RedeemInviteInput,
+  ReplaceFileActivitiesInput,
   RepositoryError,
   TeamSessionRecord,
+  UpsertPresenceInput,
   WorkspaceInviteRecord,
   WorkspaceMemberRecord,
   WorkspaceMemberWithProfile,
@@ -103,6 +113,43 @@ function mapInvite(row: Record<string, unknown>): WorkspaceInviteRecord {
     useCount: Number(row.use_count),
     revokedAt: row.revoked_at === null ? null : new Date(String(row.revoked_at)),
     createdAt: new Date(String(row.created_at)),
+  };
+}
+
+function mapPresenceWithProfile(row: Record<string, unknown>): DeveloperPresenceWithProfile {
+  return {
+    workspaceId: String(row.workspace_id),
+    developerId: String(row.developer_id),
+    clientInstanceId: String(row.client_instance_id),
+    branchName: String(row.branch_name),
+    branchState: String(row.branch_state) as BranchState,
+    baseBranch: row.base_branch === null ? null : String(row.base_branch),
+    headCommitShort: row.head_commit_short === null ? null : String(row.head_commit_short),
+    aheadCount: Number(row.ahead_count),
+    behindCount: Number(row.behind_count),
+    status: String(row.status) as PresenceStatus,
+    lastHeartbeatAt: new Date(String(row.last_heartbeat_at)),
+    username: String(row.username),
+    displayName: row.display_name === null ? null : String(row.display_name),
+  };
+}
+
+function mapActivityWithProfile(row: Record<string, unknown>): FileActivityWithProfile {
+  return {
+    workspaceId: String(row.workspace_id),
+    developerId: String(row.developer_id),
+    clientInstanceId: String(row.client_instance_id),
+    branchName: String(row.branch_name),
+    filePathKey: String(row.file_path_key),
+    isHashed: Boolean(row.is_hashed),
+    changeKind: String(row.change_kind) as FileChangeKind,
+    scope: String(row.scope) as ActivityScope,
+    updatedAt: new Date(String(row.updated_at)),
+    username: String(row.username),
+    displayName: row.display_name === null ? null : String(row.display_name),
+    presenceStatus: row.presence_status
+      ? (String(row.presence_status) as PresenceStatus)
+      : 'online',
   };
 }
 
@@ -558,6 +605,279 @@ export class PostgresTeamRepository implements ITeamRepository {
       return {
         workspace,
         membership: mapMember(memRes.rows[0]),
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  public async upsertPresence(input: UpsertPresenceInput): Promise<DeveloperPresenceWithProfile> {
+    const now = (input.now ?? new Date()).toISOString();
+    const res = await this.pool.query(
+      `INSERT INTO developer_presence (
+         workspace_id, developer_id, client_instance_id,
+         branch_name, branch_state, base_branch, head_commit_short,
+         ahead_count, behind_count, status, last_heartbeat_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       ON CONFLICT (workspace_id, developer_id, client_instance_id) DO UPDATE
+         SET branch_name = EXCLUDED.branch_name,
+             branch_state = EXCLUDED.branch_state,
+             base_branch = EXCLUDED.base_branch,
+             head_commit_short = EXCLUDED.head_commit_short,
+             ahead_count = EXCLUDED.ahead_count,
+             behind_count = EXCLUDED.behind_count,
+             status = EXCLUDED.status,
+             last_heartbeat_at = EXCLUDED.last_heartbeat_at
+       RETURNING *,
+         (SELECT username FROM developers WHERE id = $2) AS username,
+         (SELECT display_name FROM developers WHERE id = $2) AS display_name`,
+      [
+        input.workspaceId,
+        input.developerId,
+        input.clientInstanceId,
+        input.branchName,
+        input.branchState,
+        input.baseBranch,
+        input.headCommitShort,
+        input.aheadCount,
+        input.behindCount,
+        input.status,
+        now,
+      ],
+    );
+
+    return mapPresenceWithProfile(res.rows[0]);
+  }
+
+  public async touchPresenceHeartbeat(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+    now: Date = new Date(),
+  ): Promise<DeveloperPresenceWithProfile | null> {
+    const res = await this.pool.query(
+      `UPDATE developer_presence
+       SET status = CASE WHEN status = 'offline' THEN 'online' ELSE status END,
+           last_heartbeat_at = $4
+       WHERE workspace_id = $1 AND developer_id = $2 AND client_instance_id = $3
+       RETURNING *,
+         (SELECT username FROM developers WHERE id = $2) AS username,
+         (SELECT display_name FROM developers WHERE id = $2) AS display_name`,
+      [workspaceId, developerId, clientInstanceId, now.toISOString()],
+    );
+
+    return res.rows.length > 0 ? mapPresenceWithProfile(res.rows[0]) : null;
+  }
+
+  public async markPresenceOffline(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+  ): Promise<DeveloperPresenceWithProfile | null> {
+    const res = await this.pool.query(
+      `UPDATE developer_presence
+       SET status = 'offline'
+       WHERE workspace_id = $1 AND developer_id = $2 AND client_instance_id = $3
+       RETURNING *,
+         (SELECT username FROM developers WHERE id = $2) AS username,
+         (SELECT display_name FROM developers WHERE id = $2) AS display_name`,
+      [workspaceId, developerId, clientInstanceId],
+    );
+
+    return res.rows.length > 0 ? mapPresenceWithProfile(res.rows[0]) : null;
+  }
+
+  public async listPresenceForWorkspace(
+    workspaceId: string,
+  ): Promise<DeveloperPresenceWithProfile[]> {
+    const res = await this.pool.query(
+      `SELECT p.*, d.username, d.display_name
+       FROM developer_presence p
+       INNER JOIN developers d ON d.id = p.developer_id
+       WHERE p.workspace_id = $1
+       ORDER BY p.last_heartbeat_at DESC`,
+      [workspaceId],
+    );
+
+    return res.rows.map(mapPresenceWithProfile);
+  }
+
+  public async replaceClientFileActivities(
+    input: ReplaceFileActivitiesInput,
+  ): Promise<FileActivityWithProfile[]> {
+    const nowIso = (input.now ?? new Date()).toISOString();
+    const client = await this.pool.connect();
+
+    try {
+      await client.query('BEGIN');
+
+      await client.query(
+        `DELETE FROM file_activities
+         WHERE workspace_id = $1 AND developer_id = $2 AND client_instance_id = $3`,
+        [input.workspaceId, input.developerId, input.clientInstanceId],
+      );
+
+      for (const file of input.files) {
+        await client.query(
+          `INSERT INTO file_activities (
+             workspace_id, developer_id, client_instance_id,
+             branch_name, file_path_key, is_hashed, change_kind, scope, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [
+            input.workspaceId,
+            input.developerId,
+            input.clientInstanceId,
+            input.branchName,
+            file.pathKey,
+            file.isHashed,
+            file.changeKind,
+            file.scope,
+            nowIso,
+          ],
+        );
+      }
+
+      const listRes = await client.query(
+        `SELECT fa.*, d.username, d.display_name, p.status AS presence_status
+         FROM file_activities fa
+         INNER JOIN developers d ON d.id = fa.developer_id
+         LEFT JOIN developer_presence p
+           ON p.workspace_id = fa.workspace_id
+          AND p.developer_id = fa.developer_id
+          AND p.client_instance_id = fa.client_instance_id
+         WHERE fa.workspace_id = $1 AND fa.developer_id = $2 AND fa.client_instance_id = $3`,
+        [input.workspaceId, input.developerId, input.clientInstanceId],
+      );
+
+      await client.query('COMMIT');
+      return listRes.rows.map(mapActivityWithProfile);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  public async clearClientActivity(
+    workspaceId: string,
+    developerId: string,
+    clientInstanceId: string,
+  ): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `DELETE FROM file_activities
+         WHERE workspace_id = $1 AND developer_id = $2 AND client_instance_id = $3`,
+        [workspaceId, developerId, clientInstanceId],
+      );
+      await client.query(
+        `UPDATE developer_presence
+         SET status = 'offline'
+         WHERE workspace_id = $1 AND developer_id = $2 AND client_instance_id = $3`,
+        [workspaceId, developerId, clientInstanceId],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  public async listFileActivitiesForWorkspace(
+    workspaceId: string,
+  ): Promise<FileActivityWithProfile[]> {
+    const res = await this.pool.query(
+      `SELECT fa.*, d.username, d.display_name, p.status AS presence_status
+       FROM file_activities fa
+       INNER JOIN developers d ON d.id = fa.developer_id
+       LEFT JOIN developer_presence p
+         ON p.workspace_id = fa.workspace_id
+        AND p.developer_id = fa.developer_id
+        AND p.client_instance_id = fa.client_instance_id
+       WHERE fa.workspace_id = $1`,
+      [workspaceId],
+    );
+
+    return res.rows.map(mapActivityWithProfile);
+  }
+
+  public async runRetentionCleanup(options: CleanupOptions): Promise<CleanupResult> {
+    const nowMs = (options.now ?? new Date()).getTime();
+    const idleCutoffIso = new Date(nowMs - options.presenceIdleSeconds * 1000).toISOString();
+    const ttlCutoffIso = new Date(nowMs - options.presenceTtlSeconds * 1000).toISOString();
+    const retentionCutoffIso = new Date(
+      nowMs - options.activityRetentionHours * 3600 * 1000,
+    ).toISOString();
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const offlineRes = await client.query<{ workspace_id: string }>(
+        `UPDATE developer_presence
+         SET status = 'offline'
+         WHERE status <> 'offline' AND last_heartbeat_at <= $1
+         RETURNING workspace_id`,
+        [ttlCutoffIso],
+      );
+
+      const purgedActRes = await client.query<{ workspace_id: string }>(
+        `DELETE FROM file_activities fa
+         WHERE fa.updated_at <= $1
+            OR EXISTS (
+              SELECT 1 FROM developer_presence p
+              WHERE p.workspace_id = fa.workspace_id
+                AND p.developer_id = fa.developer_id
+                AND p.client_instance_id = fa.client_instance_id
+                AND p.status = 'offline'
+                AND p.last_heartbeat_at <= $2
+            )
+         RETURNING workspace_id`,
+        [retentionCutoffIso, ttlCutoffIso],
+      );
+
+      const idleRes = await client.query<{ workspace_id: string }>(
+        `UPDATE developer_presence
+         SET status = 'idle'
+         WHERE status = 'online' AND last_heartbeat_at <= $1
+         RETURNING workspace_id`,
+        [idleCutoffIso],
+      );
+
+      const purgedPresRes = await client.query<{ workspace_id: string }>(
+        `DELETE FROM developer_presence
+         WHERE status = 'offline' AND last_heartbeat_at <= $1
+         RETURNING workspace_id`,
+        [retentionCutoffIso],
+      );
+
+      await client.query('COMMIT');
+
+      const affected = new Set<string>();
+      for (const r of [
+        ...offlineRes.rows,
+        ...purgedActRes.rows,
+        ...idleRes.rows,
+        ...purgedPresRes.rows,
+      ]) {
+        affected.add(String(r.workspace_id));
+      }
+
+      return {
+        affectedWorkspaceIds: Array.from(affected),
+        markedIdleCount: idleRes.rowCount ?? idleRes.rows.length,
+        markedOfflineCount: offlineRes.rowCount ?? offlineRes.rows.length,
+        purgedActivitiesCount: purgedActRes.rowCount ?? purgedActRes.rows.length,
+        purgedPresenceCount: purgedPresRes.rowCount ?? purgedPresRes.rows.length,
       };
     } catch (error) {
       await client.query('ROLLBACK');

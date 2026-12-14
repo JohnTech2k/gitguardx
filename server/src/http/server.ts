@@ -4,14 +4,18 @@ import { GitHubVerificationError } from '../auth/githubTokenVerifier';
 import { ServerConfig } from '../config/env';
 import { ITeamRepository, RepositoryError } from '../repositories/types';
 import { redactSecrets } from '../security/secrets';
+import { CollaborationService } from '../services/collaborationService';
 import { WorkspaceService } from '../services/workspaceService';
+import { FORBIDDEN_QUERY_TOKEN_KEYS, isRequestHttps } from './requestSecurity';
 import {
   ValidationError,
   requireUuid,
   validateCreateInvitePayload,
   validateCreateWorkspacePayload,
+  validateFileActivitySyncPayload,
   validateGithubExchangePayload,
   validateJoinWorkspacePayload,
+  validatePresenceUpdatePayload,
   validateSharingPausedPayload,
   validateUpdateRolePayload,
 } from './validation';
@@ -21,18 +25,11 @@ export interface ServerDependencies {
   readonly repository: ITeamRepository;
   readonly sessionService: SessionService;
   readonly workspaceService: WorkspaceService;
+  readonly collaborationService: CollaborationService;
+  readonly onMemberAccessRevoked?: (workspaceId: string, developerId: string, reason: string) => void;
 }
 
-const MAX_BODY_BYTES = 32 * 1024;
-const FORBIDDEN_QUERY_TOKEN_KEYS = new Set([
-  'token',
-  'access_token',
-  'session',
-  'session_token',
-  'invite',
-  'invite_code',
-  'auth',
-]);
+const MAX_BODY_BYTES = 64 * 1024;
 
 function sendJson(
   res: http.ServerResponse,
@@ -59,7 +56,7 @@ async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
       totalBytes += chunk.length;
       if (totalBytes > MAX_BODY_BYTES) {
         req.destroy();
-        reject(new ValidationError('Request body exceeds 32KB limit.'));
+        reject(new ValidationError('Request body exceeds 64KB limit.'));
         return;
       }
       chunks.push(chunk);
@@ -88,23 +85,10 @@ async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   });
 }
 
-function isRequestHttps(req: http.IncomingMessage, config: ServerConfig): boolean {
-  if ('encrypted' in req.socket && Boolean((req.socket as { encrypted?: boolean }).encrypted)) {
-    return true;
-  }
-  if (config.trustProxyHttps) {
-    const forwarded = req.headers['x-forwarded-proto'];
-    if (typeof forwarded === 'string') {
-      const firstProto = forwarded.split(',')[0]?.trim().toLowerCase();
-      return firstProto === 'https';
-    }
-  }
-  return false;
-}
-
 function mapRepositoryErrorStatus(code: RepositoryError['code']): number {
   switch (code) {
     case 'FORBIDDEN':
+    case 'SHARING_PAUSED':
       return 403;
     case 'NOT_FOUND':
       return 404;
@@ -153,7 +137,7 @@ function handleRouteError(res: http.ServerResponse, error: unknown): void {
 }
 
 /**
- * Creates the GuitGuardX Stage 1 HTTP server using Node's built-in node:http module.
+ * Creates the GuitGuardX HTTP server (Stage 1 auth/workspaces + Stage 2 REST polling fallback).
  */
 export function createTeamHttpServer(deps: ServerDependencies): http.Server {
   return http.createServer(async (req, res) => {
@@ -206,7 +190,6 @@ export function createTeamHttpServer(deps: ServerDependencies): http.Server {
         return;
       }
 
-      // All /api/v1/workspaces* routes require a valid team session.
       if (!pathname.startsWith('/api/v1/workspaces')) {
         sendJson(res, 404, { error: 'NOT_FOUND', message: 'Route not found.' });
         return;
@@ -253,6 +236,35 @@ export function createTeamHttpServer(deps: ServerDependencies): http.Server {
         return;
       }
 
+      // Stage 2 REST polling fallback & state endpoints
+      if (segments.length === 2 && segments[1] === 'state' && method === 'GET') {
+        const state = await deps.collaborationService.getWorkspaceState(developerId, workspaceId);
+        sendJson(res, 200, state);
+        return;
+      }
+
+      if (segments.length === 2 && segments[1] === 'presence' && method === 'PUT') {
+        const body = await readJsonBody(req);
+        const input = validatePresenceUpdatePayload(body);
+        const presence = await deps.collaborationService.updatePresence(auth, workspaceId, input);
+        sendJson(res, 200, { presence });
+        return;
+      }
+
+      if (segments.length === 2 && segments[1] === 'activity' && method === 'PUT') {
+        const body = await readJsonBody(req);
+        const input = validateFileActivitySyncPayload(body);
+        const synced = await deps.collaborationService.syncFileActivity(auth, workspaceId, input);
+        sendJson(res, 200, synced);
+        return;
+      }
+
+      if (segments.length === 2 && segments[1] === 'activity' && method === 'DELETE') {
+        const cleared = await deps.collaborationService.clearClientActivity(auth, workspaceId);
+        sendJson(res, 200, { cleared: true, ...cleared });
+        return;
+      }
+
       if (segments.length === 2 && segments[1] === 'members' && method === 'GET') {
         const members = await deps.workspaceService.listMembers(developerId, workspaceId);
         sendJson(res, 200, { members });
@@ -292,12 +304,18 @@ export function createTeamHttpServer(deps: ServerDependencies): http.Server {
           workspaceId,
           input.sharingPaused,
         );
+        if (input.sharingPaused) {
+          deps.onMemberAccessRevoked?.(workspaceId, developerId, 'Team sharing paused');
+          await deps.collaborationService.broadcastWorkspaceAfterMembershipChange(workspaceId);
+        }
         sendJson(res, 200, { membership });
         return;
       }
 
       if (segments.length === 2 && segments[1] === 'leave' && method === 'POST') {
         await deps.workspaceService.leaveWorkspace(developerId, workspaceId);
+        deps.onMemberAccessRevoked?.(workspaceId, developerId, 'Left workspace');
+        await deps.collaborationService.broadcastWorkspaceAfterMembershipChange(workspaceId);
         sendJson(res, 200, { left: true });
         return;
       }
@@ -319,6 +337,8 @@ export function createTeamHttpServer(deps: ServerDependencies): http.Server {
       if (segments.length === 3 && segments[1] === 'members' && method === 'DELETE') {
         const targetDeveloperId = requireUuid(segments[2], 'developerId');
         await deps.workspaceService.removeMember(developerId, workspaceId, targetDeveloperId);
+        deps.onMemberAccessRevoked?.(workspaceId, targetDeveloperId, 'Removed from workspace');
+        await deps.collaborationService.broadcastWorkspaceAfterMembershipChange(workspaceId);
         sendJson(res, 200, { removed: true });
         return;
       }

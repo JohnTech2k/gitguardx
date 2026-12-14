@@ -4,7 +4,10 @@ import { parseServerConfig } from './config/env';
 import { createTeamHttpServer } from './http/server';
 import { PostgresTeamRepository, createPgPool } from './repositories/postgresTeamRepository';
 import { redactSecrets } from './security/secrets';
+import { CleanupScheduler } from './services/cleanupScheduler';
+import { CollaborationService } from './services/collaborationService';
 import { WorkspaceService } from './services/workspaceService';
+import { TeamWebSocketGateway } from './ws/teamWebSocketGateway';
 
 async function bootstrap(): Promise<void> {
   const config = parseServerConfig(process.env, { requireDatabaseUrl: true });
@@ -22,13 +25,33 @@ async function bootstrap(): Promise<void> {
     config.sessionTtlSeconds,
   );
   const workspaceService = new WorkspaceService(repository);
+  const collaborationService = new CollaborationService(repository, config);
+
+  let wsGateway: TeamWebSocketGateway | undefined;
 
   const server = createTeamHttpServer({
     config,
     repository,
     sessionService,
     workspaceService,
+    collaborationService,
+    onMemberAccessRevoked: (workspaceId, developerId, reason) => {
+      wsGateway?.disconnectMemberSockets(workspaceId, developerId, reason);
+    },
   });
+
+  wsGateway = new TeamWebSocketGateway(
+    server,
+    config,
+    sessionService,
+    collaborationService,
+  );
+
+  const cleanupScheduler = new CleanupScheduler(
+    collaborationService,
+    config.cleanupIntervalSeconds,
+  );
+  cleanupScheduler.start();
 
   await new Promise<void>((resolve) => {
     server.listen(config.port, config.host, () => {
@@ -40,6 +63,8 @@ async function bootstrap(): Promise<void> {
   });
 
   const shutdown = async (): Promise<void> => {
+    cleanupScheduler.stop();
+    await wsGateway?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await pool.end();
   };
