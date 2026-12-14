@@ -2,6 +2,7 @@
 .gitignore
 src/**
 test/**
+server/**
 out/test/**
 tsconfig.json
 **/*.ts

@@ -1,0 +1,25 @@
+{
+  "name": "gitguardx-team-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GuitGuardX Phase 4 Team Collaboration Backend Service",
+  "main": "./out/src/index.js",
+  "engines": {
+    "node": ">=18.19.0"
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "typecheck": "tsc --noEmit -p ./",
+    "start": "node out/src/index.js",
+    "migrate": "node out/src/db/runMigrations.js",
+    "test": "npm run compile && node --test out/test/"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.3"
+  }
+}
