@@ -49,6 +49,7 @@ export class TeamWorkspaceManager {
   private state: TeamWorkspaceState;
   private isDisposed = false;
   private lifecycleHooks: TeamWorkspaceLifecycleHooks = {};
+  private readonly stateListeners = new Set<(state: TeamWorkspaceState) => void>();
 
   public constructor(
     private readonly authService: TeamAuthService,
@@ -118,6 +119,18 @@ export class TeamWorkspaceManager {
 
   public setLifecycleHooks(hooks: TeamWorkspaceLifecycleHooks): void {
     this.lifecycleHooks = hooks;
+  }
+
+  public onDidChangeState(listener: (state: TeamWorkspaceState) => void): { dispose(): void } {
+    if (this.isDisposed) {
+      return { dispose: () => {} };
+    }
+    this.stateListeners.add(listener);
+    return {
+      dispose: () => {
+        this.stateListeners.delete(listener);
+      },
+    };
   }
 
   public async initialize(settings: TeamRuntimeSettings): Promise<TeamWorkspaceState> {
@@ -409,6 +422,7 @@ export class TeamWorkspaceManager {
 
   public dispose(): void {
     this.isDisposed = true;
+    this.stateListeners.clear();
     this.realtimeClient.dispose();
   }
 
@@ -630,5 +644,15 @@ export class TeamWorkspaceManager {
       ...partial,
     };
     this.onDidChange(this.state);
+    for (const listener of Array.from(this.stateListeners)) {
+      if (this.isDisposed) {
+        break;
+      }
+      try {
+        listener(this.state);
+      } catch {
+        // Never allow a UI listener failure to break state synchronization.
+      }
+    }
   }
 }

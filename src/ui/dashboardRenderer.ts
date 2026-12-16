@@ -13,6 +13,7 @@ import {
   GitHubPullRequest,
 } from '../types/github';
 import { escapeHtml } from '../utils/html';
+import { TEAM_SECTION_IDS, renderTeamCollaborationSections } from './teamDashboardRenderer';
 
 const MAX_DISPLAY_FILES = 50;
 const MAX_DISPLAY_BRANCHES = 20;
@@ -31,6 +32,7 @@ export function renderDashboardHtml(
       : renderNonReadyState(model.state);
 
   const githubBody = model.github ? renderGitHubSections(model.github) : '';
+  const teamBody = model.teamDashboard ? renderTeamCollaborationSections(model.teamDashboard) : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -244,6 +246,12 @@ export function renderDashboardHtml(
       border-color: color-mix(in srgb, var(--gg-purple) 40%, transparent);
     }
 
+    .pill-muted {
+      color: var(--gg-muted);
+      background: color-mix(in srgb, var(--gg-muted) 12%, transparent);
+      border-color: color-mix(in srgb, var(--gg-muted) 32%, transparent);
+    }
+
     .metrics-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -411,6 +419,78 @@ export function renderDashboardHtml(
 
     .empty-title { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
     .footer-meta { margin-top: 6px; text-align: right; font-size: 10px; color: var(--gg-muted); }
+
+    .team-row {
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--gg-bg) 65%, transparent);
+      border: 1px solid color-mix(in srgb, var(--gg-border) 45%, transparent);
+    }
+
+    .team-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .team-identity {
+      font-size: 11px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .team-row-meta {
+      margin-top: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10px;
+      color: var(--gg-muted);
+      flex-wrap: wrap;
+    }
+
+    .muted-inline { color: var(--gg-muted); }
+
+    .instance-list {
+      margin-top: 4px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .instance-chip {
+      font-size: 9px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--gg-surface-muted) 80%, transparent);
+      border: 1px solid color-mix(in srgb, var(--gg-border) 55%, transparent);
+      color: var(--gg-muted);
+    }
+
+    .overlap-card {
+      border-color: color-mix(in srgb, var(--gg-warn) 45%, transparent);
+    }
+
+    .disclosure-box {
+      margin-top: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--gg-bg) 60%, transparent);
+      border: 1px solid color-mix(in srgb, var(--gg-border) 45%, transparent);
+    }
+
+    .disclosure-list {
+      margin: 4px 0 0;
+      padding-left: 16px;
+      font-size: 10px;
+      color: var(--gg-muted);
+    }
+
+    .disclosure-list li { margin: 2px 0; }
   </style>
 </head>
 <body>
@@ -430,9 +510,12 @@ export function renderDashboardHtml(
 
   ${localBody}
   ${githubBody}
+  <div id="gg-team-root">${teamBody}</div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    const ALLOWED_TEAM_SECTIONS = new Set(${JSON.stringify(TEAM_SECTION_IDS)});
+
     document.addEventListener('click', (event) => {
       const target = event.target instanceof Element ? event.target.closest('button') : null;
       if (!target) return;
@@ -454,6 +537,30 @@ export function renderDashboardHtml(
 
       if (action) {
         vscode.postMessage({ type: action });
+      }
+    });
+
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object' || msg.type !== 'teamSectionPatch') {
+        return;
+      }
+      const patches = msg.patches;
+      if (!patches || typeof patches !== 'object') {
+        return;
+      }
+      for (const [sectionId, html] of Object.entries(patches)) {
+        if (ALLOWED_TEAM_SECTIONS.has(sectionId) && typeof html === 'string') {
+          const el = document.getElementById(sectionId);
+          if (el) {
+            el.innerHTML = html;
+          }
+        }
+      }
+      const modeBadge = document.querySelector('#gg-team-root > .group-divider > .pill');
+      if (modeBadge && typeof msg.teamEnabled === 'boolean') {
+        modeBadge.textContent = msg.teamEnabled ? 'Team Mode' : 'Team Off';
+        modeBadge.className = msg.teamEnabled ? 'pill pill-info' : 'pill pill-muted';
       }
     });
   </script>

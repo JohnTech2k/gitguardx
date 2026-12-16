@@ -15,6 +15,7 @@ import { TeamActivityPublisher } from './team/teamActivityPublisher';
 import { TeamApiClient, redactTeamSecrets, validateTeamServerUrl } from './team/teamApiClient';
 import { TeamAuthService } from './team/teamAuthService';
 import { TeamConsentService } from './team/teamConsentService';
+import { buildTeamDashboardViewModel } from './team/teamDashboardModel';
 import { TeamRuntimeSettings, TeamWorkspaceManager } from './team/teamWorkspaceManager';
 import {
   DashboardViewModel,
@@ -24,7 +25,12 @@ import {
   WorkspaceGitState,
 } from './types/git';
 import { GitHubDashboardData } from './types/github';
-import { TeamPathPrivacyMode, TeamSharingStatusSummary } from './types/team';
+import {
+  TeamDashboardViewModel,
+  TeamPathPrivacyMode,
+  TeamSharingStatusSummary,
+  TeamWorkspaceState,
+} from './types/team';
 import { GitGuardSidebarProvider } from './ui/sidebarProvider';
 import { StatusBarController } from './ui/statusBarController';
 
@@ -196,20 +202,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     publishedFileCount: 0,
     lastError: null,
   };
+  let latestTeamDashboard: TeamDashboardViewModel | undefined;
+  let teamUiSequence = 0;
 
   const getCurrentRepository = (): RepositorySnapshot | null =>
     latestLocalState.kind === 'ready' ? latestLocalState.repository : null;
 
-  const renderAll = (githubData: GitHubDashboardData): void => {
+  const buildCurrentViewModel = (githubData: GitHubDashboardData): DashboardViewModel => {
     const config = readGitGuardConfig();
-    const viewModel: DashboardViewModel = {
+    return {
       state: latestLocalState,
       reminders: latestReminders,
       remindersEnabled: config.reminders.enabled,
       github: githubData,
       teamSharing: latestTeamSharingStatus,
+      teamDashboard: latestTeamDashboard,
     };
-    pushModelUpdate(statusBar, sidebarProvider, viewModel);
+  };
+
+  const renderAll = (githubData: GitHubDashboardData): void => {
+    pushModelUpdate(statusBar, sidebarProvider, buildCurrentViewModel(githubData));
   };
 
   const githubCoordinator = new GitHubCoordinator(
@@ -235,6 +247,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   );
 
+  const syncTeamDashboardToSidebar = async (teamState: TeamWorkspaceState): Promise<void> => {
+    const seq = ++teamUiSequence;
+    const workspaceId = teamState.selectedWorkspace?.id;
+    const consent = workspaceId ? teamConsentService.getConsent(workspaceId) : null;
+    const hmacKeyAvailable = workspaceId
+      ? Boolean(await teamAuthService.getWorkspacePathKey(workspaceId))
+      : false;
+    if (seq !== teamUiSequence) {
+      return;
+    }
+
+    latestTeamDashboard = buildTeamDashboardViewModel({
+      teamState,
+      consent,
+      sharingSummary: latestTeamSharingStatus,
+      hmacKeyAvailable,
+    });
+    sidebarProvider.updateTeamDashboard(latestTeamDashboard);
+  };
+
   teamActivityPublisher = new TeamActivityPublisher(
     teamAuthService,
     teamAuthService,
@@ -246,13 +278,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       getAllowLocalHttp: () => teamManager.currentSettings.allowLocalHttp,
       onStatusChange: (summary) => {
         latestTeamSharingStatus = summary;
-        renderAll(githubCoordinator.data);
+        statusBar.update(buildCurrentViewModel(githubCoordinator.data));
+        void syncTeamDashboardToSidebar(teamManager.currentState);
       },
       onAuthOrMembershipError: () => {
         void teamManager.listWorkspaces().catch(() => {});
       },
     },
   );
+
+  latestTeamDashboard = buildTeamDashboardViewModel({
+    teamState: teamManager.currentState,
+    consent: null,
+    sharingSummary: latestTeamSharingStatus,
+    hmacKeyAvailable: false,
+  });
+
+  const teamStateSubscription = teamManager.onDidChangeState((teamState) => {
+    void syncTeamDashboardToSidebar(teamState);
+  });
 
   teamManager.setLifecycleHooks({
     onBeforeWorkspaceDeactivate: async (workspaceId, reason) => {
@@ -692,7 +736,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }
 
-    const selectedMode: TeamPathPrivacyMode = workspace.hashFilePaths
+    let selectedMode: TeamPathPrivacyMode = workspace.hashFilePaths
       ? 'hmac-blind-index'
       : 'relative-path';
 
@@ -727,6 +771,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           return;
         }
       }
+      selectedMode = policyPick.mode;
     }
 
     const disclosure = TeamConsentService.describeSharedMetadata(selectedMode);
@@ -745,6 +790,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
 
     teamActivityPublisher.onRepositorySnapshot(getCurrentRepository(), { immediate: true });
+    void syncTeamDashboardToSidebar(teamManager.currentState);
     void vscode.window.showInformationMessage(
       `Team activity sharing enabled for "${workspace.name}" (${disclosure.pathModeDescription}).`,
     );
@@ -764,6 +810,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       serverUrl: teamManager.currentSettings.serverUrl,
       allowLocalHttp: teamManager.currentSettings.allowLocalHttp,
     });
+    void syncTeamDashboardToSidebar(teamManager.currentState);
     void vscode.window.showInformationMessage(
       `Team activity sharing disabled for "${workspace.name}". Any previously published activity has been cleared.`,
     );
@@ -878,6 +925,43 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         void vscode.window.showWarningMessage('Blocked opening a non-GitHub or insecure URL.');
       }
     },
+    onTeamActionRequested: async (action: string) => {
+      switch (action) {
+        case 'teamConnectAccount':
+          await handleConnectTeamAccount();
+          break;
+        case 'teamCreateWorkspace':
+          await handleCreateTeamWorkspace();
+          break;
+        case 'teamJoinWorkspace':
+          await handleJoinTeamWorkspace();
+          break;
+        case 'teamSwitchWorkspace':
+          await handleSwitchTeamWorkspace();
+          break;
+        case 'teamEnableSharing':
+          await handleEnableTeamSharing();
+          break;
+        case 'teamPauseSharing':
+          await handlePauseTeamSharing();
+          break;
+        case 'teamResumeSharing':
+          await handleResumeTeamSharing();
+          break;
+        case 'teamDisableSharing':
+          await handleDisableTeamSharing();
+          break;
+        case 'teamLeaveWorkspace':
+          await handleLeaveTeamWorkspace();
+          break;
+        case 'teamDisconnectAccount':
+          await handleDisconnectTeamAccount();
+          break;
+        case 'teamOpenSettings':
+          await vscode.commands.executeCommand('workbench.action.openSettings', 'gitguard.team');
+          break;
+      }
+    },
   });
 
   const refreshController = new RefreshController(async ({ trigger, sequence }) => {
@@ -932,8 +1016,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     statusBar,
     { dispose: () => refreshController.dispose() },
+    { dispose: () => teamStateSubscription.dispose() },
     { dispose: () => teamActivityPublisher.dispose() },
     { dispose: () => teamManager.dispose() },
+    sidebarProvider,
     vscode.window.registerWebviewViewProvider(GitGuardSidebarProvider.viewType, sidebarProvider),
     vscode.commands.registerCommand('gitguard.refresh', async () => {
       await refreshController.runNow('manual');
@@ -1021,7 +1107,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   await refreshController.runNow('startup');
-  void teamManager.initialize(readGitGuardConfig().team);
+  void teamManager.initialize(readGitGuardConfig().team).then((state) => {
+    void syncTeamDashboardToSidebar(state);
+  });
 }
 
 export async function deactivate(): Promise<void> {

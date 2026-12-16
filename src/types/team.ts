@@ -229,3 +229,93 @@ export interface TeamSharingStatusSummary {
   readonly publishedFileCount: number;
   readonly lastError: string | null;
 }
+
+export interface TeamMemberInstanceView {
+  readonly clientInstanceId: string;
+  readonly shortInstanceLabel: string;
+  readonly status: TeamPresenceStatus;
+  readonly branchName: string;
+  readonly lastHeartbeatAtIso: string;
+}
+
+export interface TeamMemberSummaryView {
+  readonly developerId: string;
+  readonly identityLabel: string;
+  readonly status: TeamPresenceStatus;
+  readonly activeBranches: readonly string[];
+  readonly lastActivityAtIso: string;
+  readonly instanceCount: number;
+  readonly instances: readonly TeamMemberInstanceView[];
+}
+
+export interface TeamActiveBranchView {
+  readonly developerId: string;
+  readonly developerLabel: string;
+  readonly clientInstanceId: string;
+  readonly shortInstanceLabel: string;
+  readonly branchName: string;
+  readonly branchState: BranchState;
+  readonly baseBranch: string | null;
+  readonly headCommitShort: string | null;
+  readonly aheadCount: number;
+  readonly behindCount: number;
+  readonly status: TeamPresenceStatus;
+  readonly lastActivityAtIso: string;
+}
+
+export interface TeamFileActivityView {
+  readonly displayKey: string;
+  readonly isHashed: boolean;
+  readonly changeKind: TeamFileChangeKind;
+  readonly branchName: string;
+  readonly developerLabel: string;
+  readonly scope: TeamActivityScope;
+  readonly updatedAtIso: string;
+}
+
+export interface TeamOverlapAlertView {
+  readonly severity: 'HIGH' | 'MEDIUM';
+  readonly displayKey: string;
+  readonly isHashed: boolean;
+  readonly developers: readonly string[];
+  readonly branches: readonly string[];
+  readonly scopes: readonly TeamActivityScope[];
+  readonly reason: string;
+  readonly advisoryNotice: string;
+  readonly lastActivityAtIso: string;
+}
+
+export interface TeamDashboardViewModel {
+  readonly enabled: boolean;
+  readonly authStatus: 'disconnected' | 'connected' | 'expired';
+  readonly developerLabel: string | null;
+  readonly authMessage: string | null;
+  readonly connectionStatus: TeamConnectionStatus;
+  readonly transportMode: TeamTransportMode;
+  readonly selectedWorkspace: {
+    readonly id: string;
+    readonly name: string;
+    readonly role: TeamWorkspaceRole | null;
+    readonly defaultTargetBranch: string;
+    readonly hashFilePaths: boolean;
+  } | null;
+  readonly availableWorkspaceCount: number;
+  readonly lastSyncAtIso: string | null;
+  readonly connectionError: string | null;
+  readonly members: readonly TeamMemberSummaryView[];
+  readonly activeBranches: readonly TeamActiveBranchView[];
+  readonly fileActivities: readonly TeamFileActivityView[];
+  readonly overlaps: readonly TeamOverlapAlertView[];
+  readonly sharing: {
+    readonly operationalStatus: TeamSharingOperationalStatus;
+    readonly consentEnabled: boolean;
+    readonly paused: boolean;
+    readonly privacyMode: TeamPathPrivacyMode;
+    readonly hmacKeyAvailable: boolean;
+    readonly publishedFileCount: number;
+    readonly lastPublishedAtIso: string | null;
+    readonly lastError: string | null;
+    readonly sharedFieldsSummary: readonly string[];
+    readonly neverSharedSummary: readonly string[];
+  };
+}

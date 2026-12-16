@@ -1,5 +1,5 @@
 import { GitHubDashboardData } from './github';
-import { TeamSharingStatusSummary } from './team';
+import { TeamDashboardViewModel, TeamSharingStatusSummary } from './team';
 
 export type BranchState = 'branch' | 'detached' | 'unborn';
 
@@ -110,6 +110,7 @@ export interface DashboardViewModel {
   readonly remindersEnabled: boolean;
   readonly github?: GitHubDashboardData;
   readonly teamSharing?: TeamSharingStatusSummary;
+  readonly teamDashboard?: TeamDashboardViewModel;
 }
 
 export type WorkspaceGitState =

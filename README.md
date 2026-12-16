@@ -4,7 +4,7 @@
 
 GuitGuardX is an Antigravity IDE (VS Code-compatible) extension designed to help individual developers and engineering teams monitor Git repository state, track GitHub activity, coordinate branches, and prevent merge conflicts before they happen.
 
-> **Current Stage:** Phase 4 (Stage 4 — Activity Publishing & Privacy Controls) complete and tested offline; Stages 1–2 backend (`14/14` server tests) and extension Phases 1–4 Stage 4 (`52/52` extension tests) pass. Live IDE & live PostgreSQL verification remain pending.
+> **Current Stage:** Phase 4 (Stages 1–5 — Backend, Extension Team Client, Activity Publishing & Privacy Controls, and Team Collaboration Dashboard UI) complete and tested offline; backend (`14/14` server tests) and extension (`57/57` extension tests) pass. Live Antigravity IDE & live PostgreSQL verification remain pending.
 
 ---
 
@@ -57,6 +57,10 @@ GuitGuardX is an Antigravity IDE (VS Code-compatible) extension designed to help
   - **Path Privacy Modes (`teamPathPrivacy.ts`):** Normalizes paths to repository-relative POSIX paths (rejecting absolute paths, drive/UNC paths, `..` traversal, `.git/`, control characters, and paths over `512` chars) and supports **Mode A** (explicitly approved relative paths) and **Mode B** (deterministic `HMAC-SHA256` blind-index identifiers using `ITeamBlindIndexKeyStore` without ever falling back to plaintext paths).
   - **Explicit Lifecycle Cleanup:** Disabling, pausing, leaving a workspace, disconnecting, switching workspaces, or deactivating the extension immediately cancels timers/in-flight publishes and clears client activity via `DELETE /api/v1/workspaces/:id/activity`.
   - **Stage 4 Commands:** `GuitGuardX: Enable Team Activity Sharing` (`gitguard.team.enableSharing`) and `GuitGuardX: Disable Team Activity Sharing` (`gitguard.team.disableSharing`), alongside `Pause Team Sharing` and `Resume Team Sharing` and status bar sharing indicators.
+- **Stage 5 — Team Collaboration Dashboard UI (`src/team/teamDashboardModel.ts`, `src/ui/teamDashboardRenderer.ts`, `src/ui/webviewMessages.ts`):**
+  - **Unified Sidebar Dashboard (`A–F` Sections):** Combines Personal Git & GitHub sections cleanly with **Team Connection**, **Team Members** (grouped per developer with multi-IDE instance indicators), **Active Branches** (branch, base branch, short HEAD SHA, ahead/behind counts), **File Activity** (relative paths or clearly labeled one-way **HMAC ID** identifiers), **Overlap Alerts** (coordination risk warnings explicitly labeled as non-proof of merge conflicts), and **Sharing & Privacy** controls (Enable, Pause, Resume, Disable, Switch Workspace, Leave Workspace).
+  - **Differential Real-Time Updates:** `GitGuardSidebarProvider` subscribes to `TeamWorkspaceManager.onDidChangeState` and patches only changed Team section containers (`#gg-team-connection` … `#gg-team-privacy`) via `postMessage`, preserving Personal Git DOM and scroll state without full HTML reloads.
+  - **Webview Security:** Enforces per-render CSP nonces, `escapeHtml` across all dynamic fields, strict allowlist validation (`validateIncomingWebviewMessage`), token redaction, and HMAC plaintext-path blocking.
 
 ---
 
@@ -135,7 +139,7 @@ Gitguard/
 │   ├── types/
 │   ├── ui/
 │   └── utils/
-├── test/                                # Extension automated tests (52 tests)
+├── test/                                # Extension automated tests (57 tests)
 ├── server/                              # Phase 4 Team Collaboration Backend (Stages 1–2)
 │   ├── migrations/
 │   │   └── 001_initial_schema.sql
@@ -213,8 +217,7 @@ All GitHub API extension tests use mocked `IHttpTransport` and in-memory `ISecre
 ## Known Limitations
 
 - **Live PostgreSQL Verification Pending:** `PostgresTeamRepository` is tested via a mocked `pg.Pool`; live PostgreSQL integration requires setting `GITGUARD_TEST_DATABASE_URL`.
-- **Antigravity IDE Live Phase 3 Verification Pending:** Extension Development Host (`F5`) testing with live GitHub repositories and `vscode.SecretStorage` has not been executed from this CLI.
-- **Stage 5 Team Dashboard UI Pending:** Publishing and privacy controls (Stage 4) are implemented; Team Dashboard UI panels for live member presence and overlap warnings belong to Stage 5.
+- **Antigravity IDE Live Phase 3–4 Verification Pending:** Extension Development Host (`F5`) testing inside Antigravity IDE with live GitHub repositories, live Team WebSocket backend, and `vscode.SecretStorage` has not been executed from this CLI.
 - **HMAC E2E Key Distribution Pending:** Clients require out-of-band HMAC key provisioning in `SecretStorage` before HMAC blind-index file publishing can activate; automatic key exchange is deferred.
 - **Coordination Warnings Only:** Phase 4 overlap detection flags shared file activity keys (`HIGH`/`MEDIUM`/`LOW`) as coordination warnings; isolated merge simulation belongs to Phase 5.
 
@@ -222,6 +225,5 @@ All GitHub API extension tests use mocked `IHttpTransport` and in-memory `ISecre
 
 ## Remaining Roadmap
 
-- **Phase 4 — Team Collaboration (Stage 5):** Team Dashboard integration for developer presence, branch tracking, and overlap alerts.
 - **Phase 5 — Conflict Intelligence:** Branch comparison, overlapping file analysis, isolated temporary worktree merge testing, risk classification (`LOW`, `MEDIUM`, `HIGH`, `BLOCKED`), and safe next-action guidance.
 - **Phase 6 — Testing & Release:** Extension host integration tests, security review, performance optimization, and `.vsix` packaging.
